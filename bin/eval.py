@@ -154,7 +154,7 @@ def run_case(case: dict, label: str, cfg: dict, keep: bool) -> dict:
         row["error"] = f"worktree failed: {err.strip()[:200]}"
         return row
 
-    t3 = cfg.get("_t3_profile")
+    t3 = cfg.get("_t3")
     registered = False
     try:
         plan_rel = Path("docs") / "plans" / case["plan_name"]
@@ -163,11 +163,9 @@ def run_case(case: dict, label: str, cfg: dict, keep: bool) -> dict:
         env = dict(os.environ, AGENTIC_LOOP_EVAL="1", CLAUDE_LOOP_TELEMETRY_DIR=str(wt / ".llm" / "telemetry"))
         if t3:
             from t3_providers import preflight
-            from t3_routing import profile
-            from t3_dispatch import installed
+            from t3_routing import profile, selected_profile
             try:
-                installed(t3)
-                target = preflight(profile(t3))["parent"]
+                target = preflight(profile(selected_profile()))["parent"]
             except (OSError, ValueError, KeyError, subprocess.SubprocessError):
                 row["error"] = "T3 preflight failed, run the installer doctor for this profile"
                 return row
@@ -179,7 +177,7 @@ def run_case(case: dict, label: str, cfg: dict, keep: bool) -> dict:
                      "--model", target["model"], "--wait", "--json"]
             for k, v in target["options"].items():
                 flags.extend(["--option", k + "=" + v])
-            prompt = "$agentic-loop-t3 eval" + (" --company wb" if t3 == "wb" else "") + " " + str(plan_rel)
+            prompt = "$agentic-loop-t3 eval " + str(plan_rel)
             code, out, err, wall = _sh(flags + [str(wt), prompt], wt, env, timeout=int(cfg["timeout_s"]))
             if code in (None, 2):
                 keep = True
@@ -253,8 +251,8 @@ def cmd_run(args) -> int:
         if not (T3_BIN / "t3_dispatch.py").exists():
             sys.exit("use the T3 installation for --t3")
         sys.path.insert(0, str(T3_BIN))
-        cfg["_t3_profile"] = args.company or "default"
-    elif args.company or ((BIN.parent / ".t3-release").exists() and not args.runner):
+        cfg["_t3"] = True
+    elif (BIN.parent / ".t3-release").exists() and not args.runner:
         sys.exit("use --t3 for the installed T3 runner")
     elif args.runner:
         cfg["runner"] = args.runner
@@ -381,7 +379,6 @@ def main() -> int:
     p.add_argument("--all", action="store_true")
     p.add_argument("--label", help="what is being measured, e.g. v1.1.0 or 'reviewer-prompt-b' (default: VERSION)")
     p.add_argument("--t3", action="store_true")
-    p.add_argument("--company", choices=["wb"])
     p.add_argument("--runner", help=f"command template (default from config.json): {DEFAULT_RUNNER}")
     p.add_argument("--budget-usd", type=float)
     p.add_argument("--keep", action="store_true", help="keep the worktree for inspection")

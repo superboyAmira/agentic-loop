@@ -10,18 +10,13 @@ from pathlib import Path
 
 from _common import append_ledger_event
 from t3_providers import preflight
-from t3_routing import ROOT, profile, require, resolve, runtime_home
+from t3_routing import ROOT, profile, require, resolve, selected_profile
 
 
-def installed(company):
-    record = runtime_home() / "current/.t3-release"
-    require(record.is_file() and company in json.loads(record.read_text())["profiles"],
-            "install the requested T3 profile before running it")
-
-
-def plan(company, instance, model, snapshot=None):
+def plan(instance, model, snapshot=None, expected=None):
+    company = selected_profile()
+    require(expected is None or expected == company, "reinstall the saved T3 profile before resuming")
     spec = profile(company)
-    installed(company)
     parent = spec["targets"]["parent"]
     require(instance == parent["instance"] and model == parent["model"], "wrong T3 parent")
     bound = preflight(spec)
@@ -39,8 +34,7 @@ def plan(company, instance, model, snapshot=None):
 
 def resume(state, args):
     saved = state["t3"]
-    require(not args.company or args.company == saved["company"], "resume profile conflict")
-    actual = plan(saved["company"], args.provider, args.model, args.snapshot)
+    actual = plan(args.provider, args.model, args.snapshot, expected=saved["company"])
     require(all(actual[k] == saved[k] for k in ("revision", "targets")), "saved route changed")
     return {"company": saved["company"], "jobs": saved["jobs"], "step": state["current_step"]}
 
@@ -86,7 +80,7 @@ def reserve(root, state, args):
     require(state["status"] == "in_progress" and
             state["steps"].get(state["current_step"], {}).get("status") == "in_progress",
             "resume the active step first")
-    installed(saved["company"])
+    require(selected_profile() == saved["company"], "reinstall the saved T3 profile before dispatch")
     spec = profile(saved["company"])
     require(saved["revision"] == spec["revision"], "routing revision changed")
     role = spec["agents"].get("agentic-loop-" + args.agent)
@@ -188,7 +182,6 @@ def commands(sub, handler):
 
 
 def parent_arguments(p):
-    p.add_argument("--company", choices=["wb"])
     p.add_argument("--provider")
     p.add_argument("--model")
     p.add_argument("--snapshot", help="sanitized T3 capabilities JSON")

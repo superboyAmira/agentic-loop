@@ -53,5 +53,5 @@ def build(dest):
         (dest / "briefs" / (name[13:] + ".md")).write_text(brief(src.read_text(), gate, t3=True))
     render(dest / "entries", "t3code", "agentic-loop-t3",
            '"$HOME/Library/Application Support/agentic-loop/t3/current/bin/loop-state.py"',
-           "$agentic-loop-t3 resume", "Accept `--company wb` anywhere. Reject unknown companies.")
+           "$agentic-loop-t3 resume", "Use the installed T3 profile for all entries. Reject runtime profile overrides.")
     return digest(dest)

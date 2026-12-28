@@ -21,6 +21,7 @@ sys.path[:0] = [str(T3_BIN), str(BIN)]
 import t3_providers as providers
 import t3_routing as routes
 import t3_setup as setup
+import t3_dispatch as dispatch
 
 module = importlib.util.spec_from_file_location("installer", T3_BIN / "t3-install.py")
 installer = importlib.util.module_from_spec(module)
@@ -75,8 +76,7 @@ class Home(unittest.TestCase):
         with patch.object(providers, "check_gateway", side_effect=AssertionError), \
                 patch.object(setup, "ensure_token", side_effect=AssertionError), \
                 patch("subprocess.run", side_effect=AssertionError):
-            installer.publish(installer.read_install(), self.spec)
-            return installer.diagnose(installer.read_install(), self.spec, False)
+            return installer.install(installer.read_install(), self.spec)
 
     def command(self, tool, *args, success=True):
         runtime = self.base / "current"
@@ -132,6 +132,8 @@ class Home(unittest.TestCase):
             contract = (f.parent / "references/dispatch.md").read_text()
             self.assertIn("report --step N", contract)
             self.assertIn("recap", contract)
+            self.assertIn("installer selects the profile", contract)
+            self.assertNotIn("--company", f.read_text() + contract)
             for rel in re.findall(r"\]\((.*?)\)", f.read_text()):
                 self.assertTrue((f.parent / rel).is_file(), rel)
             for md in f.parent.rglob("*.md"):
@@ -148,7 +150,10 @@ class Home(unittest.TestCase):
         with patch.object(setup, "ensure_token"):
             installer.publish(installer.read_install(), routes.profile("wb"))
         self.install()
+        self.assertEqual(routes.selected_profile(), "default")
         installer.uninstall(installer.read_install(), "default")
+        with self.assertRaisesRegex(ValueError, "no active"):
+            routes.selected_profile()
         self.assertTrue((self.skills / "agentic-loop-t3/SKILL.md").exists())
         installer.uninstall(installer.read_install(), "wb")
         self.assertEqual(json.loads(self.config.read_text()), current)
@@ -442,17 +447,17 @@ class Home(unittest.TestCase):
         target = routes.profile("wb")["targets"]["parent"]
         bound = routes.bind(target, catalogs(routes.profile("wb"))["codex"])
         with patch.object(runner, "home", return_value=self.home / "eval"), \
-                patch("t3_dispatch.installed") as installed, \
-                patch.object(providers, "preflight", return_value={"parent": bound}), \
+                patch.object(routes, "selected_profile", return_value="wb"), \
+                patch.object(providers, "preflight", return_value={"parent": bound}) as preflight, \
                 patch.object(runner, "_sh", side_effect=[(0, "", "", 0), (0, "", "", 0),
                                                          (None, "", "", 1)]) as shell:
-            row = runner.run_case(case, "label", {"_t3_profile": "wb", "timeout_s": 1}, False)
-            installed.assert_called_once_with("wb")
+            row = runner.run_case(case, "label", {"_t3": True, "timeout_s": 1}, False)
+            preflight.assert_called_once_with(routes.profile("wb"))
             self.assertIn("retained", row["error"])
             command = shell.call_args[0][0]
             self.assertEqual(command[:3], ["t3", "thread", "start"])
             self.assertIn(target["model"], command)
-            self.assertIn("eval --company wb", command[-1])
+            self.assertEqual(command[-1], "$agentic-loop-t3 eval docs/plans/fixture.md")
             self.assertTrue((Path(row["run_dir"]) / "worktree").is_dir())
 
     def test_clean_wb_install_and_adopt(self):
@@ -530,11 +535,18 @@ class Home(unittest.TestCase):
                 patch("subprocess.run", side_effect=AssertionError), patch.object(sys, "argv", ["install", "--company", "wb"]):
             with self.assertRaisesRegex(ValueError, "tool failed"):
                 installer.main()
+            with self.assertRaisesRegex(ValueError, "no active"):
+                routes.selected_profile()
             check.assert_called_once()
             smoke.assert_called_once_with(routes.profile("wb"))
             smoke.side_effect = None
             smoke.return_value = {"core": "passed", "support": "passed"}
-            self.assertTrue(installer.main()["ready"])
+            result = installer.main()
+            self.assertTrue(result["ready"])
+            self.assertEqual(result["next"], "$agentic-loop-t3 full")
+            self.assertEqual(routes.selected_profile(), "wb")
+            with patch.object(sys, "argv", ["install", "--doctor"]):
+                self.assertEqual(installer.main()["profile"], "wb")
 
     def test_legacy_upgrade_preserves_links_and_restores_on_failure(self):
         initial = self.install()
@@ -587,21 +599,47 @@ class Home(unittest.TestCase):
         self.assertEqual(json.loads(self.config.read_text()), {"userEdit": True})
 
     def test_wb_readiness_and_selector(self):
+        self.init()
+        self.state("start", "4")
         spec = routes.profile("wb")
         fixtures = catalogs(spec)
         fixtures["codex"]["auth"]["endpoint"] = "https://aigateway.wb.ru"
         fixtures["wb"]["auth"]["endpoint"] = providers.WB_URL
         for key, data in fixtures.items():
             write(routes.t3_home() / "caches" / (key + ".json"), data)
-        with patch.object(setup, "ensure_token"), \
-                patch.object(setup, "binary", return_value="/usr/bin/false"):
-            installer.publish(installer.read_install(), spec)
-        with patch.object(providers, "check_gateway"), patch.object(providers, "keychain_present", return_value=True), \
+        parent = spec["targets"]["parent"]
+        with patch.object(setup, "ensure_token"), patch.object(setup, "binary", return_value="/usr/bin/false"), \
+                patch.object(providers, "check_gateway") as gateway, patch.object(installer, "smoke"), \
+                patch.object(providers, "keychain_present", return_value=True), \
                 patch.object(providers, "proxy_source", return_value=True):
-            self.assertEqual(len(providers.preflight(spec)), 3)
-        self.state("init", "--session", "fresh", "--t3", "--provider", "codex", "--model",
-                   spec["targets"]["parent"]["model"], success=False)
+            installer.install(installer.read_install(), spec)
+            self.assertEqual(set(installer.read_install()["profiles"]), {"default", "wb"})
+            gateway.reset_mock()
+            route = dispatch.plan(parent["instance"], parent["model"])
+            self.assertEqual(route["company"], "wb")
+            self.assertEqual(route["targets"]["core"]["providerInstanceId"], "wb")
+            gateway.assert_called_once()
+            gateway.side_effect = ValueError("gateway unavailable")
+            with self.assertRaisesRegex(ValueError, "gateway unavailable"):
+                dispatch.plan(parent["instance"], parent["model"])
+        self.state("t3-resume", *self.parent, success=False)
+        self.state("t3-dispatch", "wrong-profile", "implementer", success=False)
+        self.install()
+        self.assertEqual(json.loads(self.state("t3-resume", *self.parent))["company"], "default")
+
+    def test_missing_selection_cannot_fall_back_or_use_a_runtime_flag(self):
+        self.install()
+        marker = self.base / "current/.t3-release"
+        data = installer.read_install()
+        del data["selectedProfile"]
+        write(marker, data)
+        t = self.spec["targets"]["parent"]
+        args = ["init", "--session", "fresh", "--t3", "--provider", t["instance"], "--model", t["model"]]
+        self.state(*args, success=False)
         self.assertFalse((self.project / ".llm/loop-state.json").exists())
+        self.install()
+        self.state(*args, "--company", "wb", success=False)
+        self.assertIn("T3 profile: default", self.state(*args))
 
     def test_dry_run_and_invalid_profile(self):
         with patch.object(installer.platform, "system", return_value="Darwin"), \

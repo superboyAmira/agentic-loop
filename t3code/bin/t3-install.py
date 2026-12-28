@@ -17,7 +17,7 @@ from copy import deepcopy
 from pathlib import Path
 
 from t3_providers import check_transport, codex_home, context_policy, preflight, smoke
-from t3_routing import catalog, profile, require, runtime_home, t3_home
+from t3_routing import catalog, profile, require, runtime_home, selected_profile, t3_home
 from t3_setup import LABEL, configure, dependencies
 from t3_skills import ENTRIES, build, digest, entry_name
 
@@ -121,7 +121,10 @@ def publish(data, spec):
         stage.mkdir()
         version = build(stage)
         configure(spec, tx)
-        record = dict(profiles=profiles, skills=str(skills), t3Home=str(t3_home()), active=version)
+        # A profile switch stays inactive until the new provider checks pass.
+        selected = spec["company"] if data.get("selectedProfile") == spec["company"] else None
+        record = dict(profiles=profiles, skills=str(skills), t3Home=str(t3_home()), active=version,
+                      selectedProfile=selected)
         if record != data:
             atomic(stage / ".t3-release", json.dumps(record).encode())
             if current.exists():
@@ -144,6 +147,16 @@ def publish(data, spec):
             require(not backup.exists() and not backup.is_symlink(), "legacy backup already exists")
             (base / "manifest.json").rename(backup)
         tx.undo.pop_all()
+
+
+def install(data, spec):
+    publish(data, spec)
+    record = read_install()
+    report = diagnose(record, spec, spec["company"] == "wb")
+    if record["selectedProfile"] != spec["company"]:
+        record["selectedProfile"] = spec["company"]
+        atomic(runtime_home() / "current/.t3-release", json.dumps(record).encode())
+    return report
 
 
 def uninstall(data, company):
@@ -174,6 +187,8 @@ def uninstall(data, company):
     for filename in owned["files"]:
         Path(filename).unlink(missing_ok=True)
     if data["profiles"]:
+        if data.get("selectedProfile") == company:
+            data["selectedProfile"] = None
         atomic(current / ".t3-release", json.dumps(data).encode())
         return
     for name in ENTRIES:
@@ -205,7 +220,7 @@ def diagnose(data, spec, live):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--company", choices=["wb"], default="default",
+    parser.add_argument("--company", choices=["wb", "default"],
                         help="check AGC and run synthetic WB worker tests during installation")
     modes = parser.add_mutually_exclusive_group()
     for flag in ("dry-run", "doctor", "uninstall"):
@@ -214,6 +229,8 @@ def main():
     args = parser.parse_args()
     if args.smoke and not args.doctor:
         parser.error("--smoke requires --doctor")
+    if not args.company:
+        args.company = selected_profile() if args.doctor or args.uninstall else "default"
     spec = profile(args.company)
     base = runtime_home()
     require(platform.system() == "Darwin", "T3 installer supports macOS only")
@@ -246,11 +263,10 @@ def main():
         if args.uninstall:
             uninstall(data, args.company)
             return {"removed": args.company}
-        publish(data, spec)
-        verified = diagnose(read_install(), spec, args.company == "wb")
+        verified = install(data, spec)
         return {"ready": True, "profile": args.company, "skills": len(verified["installed"]),
                 "routes": list(verified["routes"]), "checks": verified.get("smoke", "local catalogs"),
-                "next": "$agentic-loop-t3 full" + (" --company wb" if args.company == "wb" else "")}
+                "next": "$agentic-loop-t3 full"}
 
 
 if __name__ == "__main__":

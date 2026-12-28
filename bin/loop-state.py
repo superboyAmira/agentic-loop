@@ -109,8 +109,8 @@ def cmd_init(args, root: Path) -> int:
     route = None
     if args.t3:
         import t3_dispatch
-        route = t3_dispatch.plan(args.company or "default", args.provider, args.model, args.snapshot)
-    elif args.company or args.provider or args.model or args.snapshot:
+        route = t3_dispatch.plan(args.provider, args.model, args.snapshot)
+    elif args.provider or args.model or args.snapshot:
         sys.exit("provider flags require --t3")
     if path.exists():
         archived = path.with_name(f"loop-state.{now_iso().replace(':', '')}.json")
@@ -141,6 +141,7 @@ def cmd_init(args, root: Path) -> int:
     }
     if route:
         st["t3"] = route
+        print("T3 profile: " + route["company"])
     if CURSOR_ROUTES.exists():
         st["cursor"] = read_json(CURSOR_ROUTES)
     save(root, st)
@@ -515,7 +516,7 @@ def main() -> int:
     p.add_argument("--goal")
     p.add_argument("--branch")
     p.add_argument("--force", action="store_true")
-    p.set_defaults(fn=cmd_init, t3=False, company=None, provider=None, model=None, snapshot=None)
+    p.set_defaults(fn=cmd_init, t3=False, provider=None, model=None, snapshot=None)
     if (T3_BIN / "t3_dispatch.py").is_file():
         sys.path.insert(0, str(T3_BIN))
         import t3_dispatch

@@ -10,7 +10,7 @@ Deliver a separate macOS setup for T3 Code that can reproduce the working corpor
 
 - macOS only. Include the application, required CLIs, provider configuration, authentication checks, skills and runtime.
 - Keep the same Codex parent and independent reviewer in both profiles. Switch workers and internal review. The standard profile uses both Antigravity and OpenCode with OpenRouter.
-- Required acceptance is the full six-skill WB cycle on this corporate Mac. Use `--company wb` for live installation, diagnostics, invocation and resume. Use gateway-backed Codex for orchestration and independent review, and the internal WB proxy for workers.
+- Required acceptance is the full six-skill WB cycle on this corporate Mac. Use `--company wb` for installation and upgrades. Skill invocations, diagnostics and resume use the selected profile. Use gateway-backed Codex for orchestration and independent review, and the internal WB proxy for workers.
 - The standard profile still runs without AGC on unrestricted machines. Here, test it only with offline fixtures. No live standard provider calls or sign-in probes. Preserve existing provider settings and one target per role. Resume keeps the recorded selection.
 - Keep the existing Claude installation and manual launch usable.
 

@@ -13,14 +13,14 @@ The installer checks dependencies first. If any are missing, follow the printed 
 Check that the skill picker lists `agentic-loop-t3` and its five siblings with suffixes `-brainstorm`, `-plan-make`, `-plan-exec`, `-review` and `-docs-pr`. In the T3 chat, enter the skill invocation followed by your task and constraints.
 
 ```text
-$agentic-loop-t3 full --company wb
+$agentic-loop-t3 full
 ```
 
-For a small local fix, use `$agentic-loop-t3 quick --company wb` followed by
+For a small local fix, use `$agentic-loop-t3 quick` followed by
 the task. Expect two chat reports covering the fix and tests (4) and the
 parent's verification (4.5). The same WB routing and full project gate apply.
 Use `full` (the default) for architecture, migrations, money, API changes and
-complex tasks. Resume either mode with `$agentic-loop-t3 resume --company wb`.
+complex tasks. Resume either mode with `$agentic-loop-t3 resume`.
 
 **Check the gateway before sending even the first message.** A skill runs after the parent receives the message. It cannot redirect that request or enforce network policy for unrelated T3 features. Keep all external inference, including independent review, summaries and background work, on the approved AGC connection. Do not use direct providers for those features. The installer checks local configuration and the T3 provider cache. It does not inspect individual outbound packets.
 
@@ -62,10 +62,10 @@ The installer uses `T3CODE_HOME` (default `~/.t3`), `userdata/settings.json` and
 
 ## Running and resuming
 
-For a new run, no company flag selects standard. Append `--company wb` explicitly to every new corporate invocation, including `from-plan PATH`, `review-only`, `pr-only` and `eval PATH`. Install order does not select a profile. Resume checks the saved provider, model, options and routing revision. Conflicting profiles and missing installations stop the run.
+The installer selects the profile for all six skills, including `quick`, `full`, `from-plan`, `review-only`, `pr-only` and `eval`. Install with `--company wb` on a corporate Mac. A standard installation selects the standard profile. Both profiles can be installed, but only the selected one is used. Run skills without company flags. Resume checks the saved profile, provider, model, options and routing revision. If a profile switch fails validation or a saved run needs another profile, reinstall the intended profile. Automatic fallback is disabled.
 
 ```text
-$agentic-loop-t3 resume --company wb
+$agentic-loop-t3 resume
 ```
 
 The parent launches fresh children with a bounded brief and records T3 job IDs. Check pending jobs against T3 before retrying. After a 429, honor Retry-After and the retry cap. Only the parent accepts verified changes and updates the plan.
@@ -110,17 +110,17 @@ Checkpoint the parent at 150k and hand off by 180k. Existing Codex instances kee
 
 ## Diagnostics, upgrades and recovery
 
-Run the same installer to upgrade or recheck. Missing software stops installation before settings change. An incomplete sign-in or failed model check returns a nonzero exit code. Skills may already be installed. Refresh the affected provider and repeat. Optional diagnostics remain available with `--dry-run` for dependencies and `--doctor` for a detailed readiness report. Use `--company wb` on corporate machines. Only the WB install and explicit WB `--doctor --smoke` send synthetic requests.
+Run the same installer to upgrade or recheck. Missing software stops installation before settings change. An incomplete sign-in or failed model check returns a nonzero exit code. Skills may already be installed. Refresh the affected provider and repeat. Optional diagnostics remain available with `--dry-run` for dependencies and `--doctor` for a detailed readiness report. Diagnostics use the selected profile. Only a WB install and WB `--doctor --smoke` send synthetic requests.
 
 Updates replace the fixed runtime after staging. A failed file or settings update restores the previous copy. The first upgrade from the original installer replaces its `current` symlink with a directory and leaves the old snapshots in `releases/` as an inactive backup. Later updates create no release history. The runtime marker tracks installed profiles, integrity and provider changes for safe removal. Finish active jobs before changing routing revisions.
 
-Use `./t3code/install.sh --uninstall --company wb` to remove owned WB settings and files, or `./t3code/install.sh --uninstall` for standard. Shared skills remain while a profile is installed. Adopted providers, existing proxies, credentials, shared packages, project data and analytics remain. The standalone `install.sh` and `sync-from-local.sh` handle the Claude copy separately. Never import a generated T3 release through legacy sync.
+Run `./t3code/install.sh --uninstall` to remove the selected profile’s owned settings and files. To remove a specific inactive profile, pass its name to the installer with `--company`. After removing the active profile, reinstall the intended remaining profile before starting a new run. Shared skills remain while a profile is installed. Adopted providers, existing proxies, credentials, shared packages, project data and analytics remain. The standalone `install.sh` and `sync-from-local.sh` handle the Claude copy separately. Never import a generated T3 release through legacy sync.
 
-For an explicit WB evaluation of a previously recorded test case, use the installed runtime.
+To evaluate a recorded test case with the selected profile, use the installed runtime.
 
 ```bash
 L="$HOME/Library/Application Support/agentic-loop/t3/current"
-python3 "$L/bin/eval.py" run --t3 --company wb --case CASE_ID
+python3 "$L/bin/eval.py" run --t3 --case CASE_ID
 ```
 
 The runner registers a disposable T3 project and retains the checkout on timeout or when input is needed. Use `--keep` for inspection. Check the result with `python3 "$L/hooks/telemetry-report.py" summary --json` from the project. Unknown usage remains null. The T3 report excludes Claude child transcripts.

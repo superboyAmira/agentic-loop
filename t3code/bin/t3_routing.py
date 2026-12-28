@@ -26,6 +26,16 @@ def require(condition, message):
         raise ValueError(message)
 
 
+def selected_profile():
+    marker = runtime_home() / "current/.t3-release"
+    require(marker.is_file() and not marker.is_symlink(), "install Agentic Loop for T3 first")
+    data = json.loads(marker.read_text())
+    selected = data.get("selectedProfile")
+    require(selected in ("wb", "default") and selected in data["profiles"],
+            "no active T3 profile, rerun the installer for the intended profile")
+    return selected
+
+
 def block(text, title):
     match = re.search(r"^## " + re.escape(title) + r"\s+.*?^```[^\n]*\n(.*?)^```", text, re.M | re.S)
     require(match, "missing " + title)

@@ -56,7 +56,7 @@ def render(out_dir, host, slug, state_command, resume, profile_note):
         header = (f"---\nname: {entry}\ndescription: {client} workflow. {description}\n---\n\n"
                   "Read [the execution contract](references/dispatch.md) before proceeding. "
                   "Follow [loop limits](references/limits.md). Inherit an active run's profile. "
-                  "For standalone use, initialize once with the user's entry and profile.\n")
+                  "For standalone use, initialize once with the requested entry and installed profile.\n")
         if host == "t3code":
             header += ("\n**Required chat telemetry.** After every numbered step, including 4.5, "
                        "run `finish N --note` with your verdict. Immediately send the stage summary "

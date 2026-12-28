@@ -8,7 +8,7 @@ same agent briefs, routing references, state writer and deterministic verify gat
 - T3 Code uses `./install-t3.sh` and `$agentic-loop-t3`. The installer renders six
   entry points from `t3code/templates/` and `templates/phases.md` and the shared sources. See
   [T3 setup and routing](t3code/README.md). On corporate Macs, use `--company wb`
-  for installation and new runs. Keep standard-profile tests offline there.
+  only for installation and upgrades. All T3 entries inherit the installed profile. Keep standard-profile tests offline there.
 
 - Cursor uses `./cursor/install.sh` and `/cursor-agentic-loop`. Its hooks and
   native Task instructions live under `cursor/`. Test offline on corporate Macs.

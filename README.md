@@ -9,7 +9,7 @@ briefs and the same verification rules.
 | `full` (default) | Architecture, migrations, money, API changes or complex tasks | Complete workflow below |
 
 Replace `full` with `quick` in the start command for your client. Keep the
-same profile. For example, use `$agentic-loop-t3 quick --company wb Fix the empty list label`.
+same profile. For example, use `$agentic-loop-t3 quick Fix the empty list label`.
 An executor receives one inline task. The parent runs the project's full
 verification gate, inspects the change and test evidence, then reports the
 result. Quick runs finish at 4.5 without a plan file, review rounds or PR.
@@ -35,7 +35,7 @@ Choose one installer for your client and profile.
 | Claude Code | Standard | `./claude/install.sh` | `/agentic-loop full` |
 | Claude Code | WB | `./claude/install.sh --company wb` | `/agentic-loop full` |
 | T3 Code on macOS | Standard | `./t3code/install.sh` | `$agentic-loop-t3 full` |
-| T3 Code on macOS | WB | `./t3code/install.sh --company wb` | `$agentic-loop-t3 full --company wb` |
+| T3 Code on macOS | WB | `./t3code/install.sh --company wb` | `$agentic-loop-t3 full` |
 | Cursor | Standard | `./cursor/install.sh` | `/cursor-agentic-loop full` |
 
 The original `./install.sh` and `./install-t3.sh` commands still forward to the
@@ -45,8 +45,9 @@ Claude Code and T3 Code installers respectively.
 
 The installer lists missing dependencies with install commands and verifies
 the selected profile. On a corporate Mac, use WB for both installation and
-execution. Wait for the gateway and both worker checks to pass before starting
-a fresh thread. Resume with `$agentic-loop-t3 resume --company wb`. The T3
+upgrades. All six skills use the installed profile automatically. Wait for the
+gateway and both worker checks to pass before starting a fresh thread.
+Resume with `$agentic-loop-t3 resume`. The T3
 installer keeps the standalone Claude Code installation intact.
 
 Standard routing has offline test coverage only on the corporate Mac.
@@ -138,8 +139,7 @@ step has an explicit "done when"; reviews never loop back to plan-exec without a
 `.llm/loop-state.json` (JSON, gitignored, managed via `bin/loop-state.py` and updated by `bin/verify-gate.py`) records the
 session, plan, branch, current step, gates passed, counters and open findings. A session that
 ends at step 6 can continue in the same client with `/agentic-loop resume` in
-Claude Code or `$agentic-loop-t3 resume` in T3 Code. For WB in T3, append
-`--company wb` to the resume command.
+Claude Code or `$agentic-loop-t3 resume` in T3 Code. The saved profile must match the installed profile.
 
 If you use `claude-hud` (requires optional `node`), pass `--extra-cmd "node ~/.claude/agentic-loop/bin/loop-hud.mjs"` to display compact pipeline progress (`✓`/`→`/`?`/`-`/`⚠`), step name, and open-findings badge (`!N`).
 
