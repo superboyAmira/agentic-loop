@@ -6,7 +6,7 @@ description: >-
   verification on one side; over-engineering, scope creep and task granularity
   on the other. Runs on the plan-reviewer role; two lenses run in parallel.
 tools: Read, Grep, Glob, Bash
-model: coder-medium
+model: claude-opus-5-5
 effort: high
 ---
 

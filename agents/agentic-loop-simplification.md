@@ -4,7 +4,7 @@ description: >-
   Agentic-loop Simplification reviewer. Redundancy and over-engineering. Use for
   the Agent Review phase in parallel.
 tools: Read, Grep, Glob, Bash
-model: coder-medium
+model: claude-sonnet-5-5
 effort: medium
 ---
 

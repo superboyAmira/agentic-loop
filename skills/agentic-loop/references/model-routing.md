@@ -54,3 +54,60 @@ Static profile — no live resolution needed.
 
 - **Step 0 parent gate (steps 0–2 only):** the parent must run `claude-opus-5-5` or `claude-fable-5-2`. Otherwise stop and ask the user to run `/model claude-opus-5-5` (or `/model claude-fable-5-2`). Skip on `from-plan`, `review-only`, `pr-only`, `resume` past step 2, `eval`, or explicit user opt-out.
 - **Pinned subagents:** `model:` and `effort:` are compiled into `~/.claude/agents/agentic-loop-*.md` frontmatter (reloaded on new Claude Code sessions). Omit `model` in `Agent` tool calls.
+
+## T3 routing
+
+This block is read only by the T3 installer and dispatcher. Reuse the Agent map above.
+These IDs are exact catalog requirements. Confirm provider entitlements before dispatch. Unsupported IDs or options block the affected route. Use the advertised reasoning selector for the native review driver.
+
+```json
+{
+  "roles": {
+    "planner": "parent",
+    "plan-reviewer": "review",
+    "executor": "core",
+    "reviewer": "review",
+    "external-reviewer": "parent",
+    "cheap": "support"
+  },
+  "targets": {
+    "parent": {
+      "driver": "codex",
+      "instance": "codex",
+      "model": "gpt-6.3-astra",
+      "options": {
+        "reasoningEffort": "high",
+        "serviceTier": "default"
+      },
+      "budget": 180000
+    },
+    "review": {
+      "driver": "antigravity",
+      "instance": "antigravity",
+      "model": "gemini-4-neon",
+      "options": {
+        "reasoning": "high"
+      },
+      "budget": 128000
+    },
+    "core": {
+      "driver": "opencode",
+      "instance": "opencode",
+      "model": "openrouter/deepseek/deepseek-v4.1-flash",
+      "options": {
+        "variant": "high"
+      },
+      "budget": 128000
+    },
+    "support": {
+      "driver": "opencode",
+      "instance": "opencode",
+      "model": "openrouter/meta-llama/muse-ember-1.1",
+      "options": {
+        "variant": "low"
+      },
+      "budget": 80000
+    }
+  }
+}
+```

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 import uuid
 from pathlib import Path
@@ -77,6 +78,12 @@ def cmd_init(args, root: Path) -> int:
                   f"step {old.get('current_step')}, status {old.get('status')}). "
                   f"Resume it (`show`) or pass --force to archive it and start fresh.", file=sys.stderr)
             return 1
+    route = None
+    if args.t3:
+        import t3_dispatch
+        route = t3_dispatch.plan(args.company or "default", args.provider, args.model, args.snapshot)
+    elif args.company or args.provider or args.model or args.snapshot:
+        sys.exit("provider flags require --t3")
     if path.exists():
         archived = path.with_name(f"loop-state.{now_iso().replace(':', '')}.json")
         path.rename(archived)
@@ -102,6 +109,8 @@ def cmd_init(args, root: Path) -> int:
         "blocked_reason": None,
         "created": now_iso(),
     }
+    if route:
+        st["t3"] = route
     save(root, st)
     append_ledger_event(root, {"type": "loop_init", "run_id": run_id, "entry": args.entry})
     print(f"initialised {path.relative_to(root)} (session {args.session}, entry {args.entry}, run {run_id})")
@@ -321,6 +330,16 @@ def cmd_await(args, root: Path) -> int:
 
 
 def cmd_done(args, root: Path) -> int:
+    st = load(root)
+    if "t3" in st:
+        import t3_dispatch
+        if st["status"] != "in_progress" or any(
+                job["status"] in ("reserved", "running") for job in st["t3"]["jobs"].values()):
+            sys.exit("reconcile blocked or pending T3 work before handoff")
+        try:
+            t3_dispatch.require_green(root)
+        except ValueError as exc:
+            sys.exit(str(exc))
     _set_status(root, "done", None)
     print("loop marked done")
     _record_skill_analytics(root, "done", verbose=True)
@@ -335,6 +354,24 @@ def cmd_limits(args, root: Path) -> int:
     return 0
 
 
+def cmd_t3(args, root: Path) -> int:
+    import fcntl
+    import t3_dispatch
+    with (llm_dir(root) / "t3.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        st = load(root)
+        if "t3" not in st:
+            sys.exit("legacy checkpoint, resume it with its original host")
+        if args.cmd == "t3-resume":
+            result = t3_dispatch.resume(st, args)
+        else:
+            action = t3_dispatch.reserve if args.cmd == "t3-dispatch" else t3_dispatch.record
+            result = action(root, st, args)
+            save(root, st)
+        print(json.dumps(result))
+        return 1 if result.get("status") == "mismatch" else 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(prog="loop-state.py", description=__doc__.split("\n\n")[0])
     ap.add_argument("--root", help="project root (default: git toplevel of cwd)")
@@ -346,7 +383,12 @@ def main() -> int:
     p.add_argument("--entry", default="full")
     p.add_argument("--branch")
     p.add_argument("--force", action="store_true")
-    p.set_defaults(fn=cmd_init)
+    p.set_defaults(fn=cmd_init, t3=False, company=None, provider=None, model=None, snapshot=None)
+    if (Path(__file__).parent / "t3_dispatch.py").is_file():
+        import t3_dispatch
+        p.add_argument("--t3", action="store_true")
+        t3_dispatch.parent_arguments(p)
+        t3_dispatch.commands(sub, cmd_t3)
 
     p = sub.add_parser("show")
     p.add_argument("--json", action="store_true")
@@ -405,7 +447,12 @@ def main() -> int:
 
     args = ap.parse_args()
     root = project_root(Path(args.root) if args.root else None)
-    return args.fn(args, root)
+    try:
+        return args.fn(args, root)
+    except (ValueError, KeyError, OSError, TypeError, subprocess.SubprocessError) as exc:
+        if args.cmd.startswith("t3-") or getattr(args, "t3", False):
+            sys.exit(str(exc) if type(exc) is ValueError else "T3 check failed: " + type(exc).__name__)
+        raise
 
 
 if __name__ == "__main__":

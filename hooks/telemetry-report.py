@@ -560,11 +560,32 @@ def _current_loop_events(events):
     return events
 
 
+def t3_summary(events, as_json):
+    jobs = [e for e in events if e.get("type") == "t3_child"]
+    if as_json:
+        print(json.dumps({"steps": _summary_rows(events, []), "children": jobs,
+                          "limit_hits": [e for e in events if e.get("type") == "limit_hit"],
+                          "tokens_source": "reported T3 usage only"}))
+    else:
+        print("| Job | Provider | Model | Status | Seconds | Input | Output |")
+        print("|---|---|---|---|---|---|---|")
+        for job in jobs:
+            route = job["target"]
+            values = [job["job"], route["providerInstanceId"], route["model"], job["status"],
+                      round(job["durationMs"] / 1000, 1), job["inputTokens"], job["outputTokens"]]
+            print("| " + " | ".join("unknown" if v is None else str(v) for v in values) + " |")
+        print("Requested targets and reported T3 usage only. Child transcripts are excluded.")
+    return 0
+
+
 def cmd_summary(args):
     d, evt, sess = ledger_paths()
     events = read_events(evt)
     if not getattr(args, "all_history", False):
         events = _current_loop_events(events)
+    if (Path(__file__).resolve().parent.parent / ".t3-release").exists() or any(
+            e.get("type") == "t3_child" for e in events):
+        return t3_summary(events, args.json)
     ms = marks(events)
     tps = all_transcripts(events, sess)
     tp = tps[-1] if tps else None

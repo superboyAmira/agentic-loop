@@ -39,6 +39,8 @@ DEFAULT_CONFIG = {"runner": DEFAULT_RUNNER, "permission_mode": "auto", "budget_u
 
 
 def home() -> Path:
+    if (BIN.parent / ".t3-release").exists():
+        return Path.home() / "Library/Application Support/agentic-loop/t3/data/evals"
     return claude_home() / "agentic-loop" / "evals"
 
 
@@ -152,17 +154,44 @@ def run_case(case: dict, label: str, cfg: dict, keep: bool) -> dict:
         row["error"] = f"worktree failed: {err.strip()[:200]}"
         return row
 
+    t3 = cfg.get("_t3_profile")
+    registered = False
     try:
         plan_rel = Path("docs") / "plans" / case["plan_name"]
         (wt / plan_rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(Path(case["_dir"]) / "plan.md", wt / plan_rel)
         env = dict(os.environ, AGENTIC_LOOP_EVAL="1", CLAUDE_LOOP_TELEMETRY_DIR=str(wt / ".llm" / "telemetry"))
-        runner = cfg["runner"].format(plan=shlex.quote(str(plan_rel)), permission_mode=cfg["permission_mode"],
-                                      budget_usd=cfg["budget_usd"])
-        print(f"  $ {runner}")
-        code, out, err, wall = _sh(runner, wt, env, timeout=int(cfg["timeout_s"]))
-        (run_dir / "runner.out").write_text(out)
-        (run_dir / "runner.err").write_text(err)
+        if t3:
+            from t3_providers import preflight
+            from t3_routing import profile
+            from t3_dispatch import installed
+            try:
+                installed(t3)
+                target = preflight(profile(t3))["parent"]
+            except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+                row["error"] = "T3 preflight failed, run the installer doctor for this profile"
+                return row
+            if _sh(["t3", "project", "add", str(wt)], wt, env, timeout=30)[0] != 0:
+                row["error"] = "could not register isolated T3 evaluation project"
+                return row
+            registered = True
+            flags = ["t3", "thread", "start", "--provider", target["providerInstanceId"],
+                     "--model", target["model"], "--wait", "--json"]
+            for k, v in target["options"].items():
+                flags.extend(["--option", k + "=" + v])
+            prompt = "$agentic-loop-t3 eval" + (" --company wb" if t3 == "wb" else "") + " " + str(plan_rel)
+            code, out, err, wall = _sh(flags + [str(wt), prompt], wt, env, timeout=int(cfg["timeout_s"]))
+            if code in (None, 2):
+                keep = True
+                row["error"] = "T3 run timed out or needs input, retained isolated project"
+                return row
+        else:
+            runner = cfg["runner"].format(plan=shlex.quote(str(plan_rel)), permission_mode=cfg["permission_mode"],
+                                          budget_usd=cfg["budget_usd"])
+            print(f"  $ {runner}")
+            code, out, err, wall = _sh(runner, wt, env, timeout=int(cfg["timeout_s"]))
+            (run_dir / "runner.out").write_text(out)
+            (run_dir / "runner.err").write_text(err)
         row.update(runner_exit=code, wall_s=round(wall, 1))
         try:
             row["cost_usd"] = json.loads(out).get("total_cost_usd")
@@ -191,6 +220,11 @@ def run_case(case: dict, label: str, cfg: dict, keep: bool) -> dict:
         steps = summ.get("steps", [])
         row["tokens_parent"] = sum((s.get("parent_in") or 0) + (s.get("parent_out") or 0) for s in steps)
         row["tokens_subagents"] = sum((s.get("sub_in") or 0) + (s.get("sub_out") or 0) for s in steps)
+        if t3:
+            children = summ.get("children", [])
+            row["tokens_parent"] = None
+            usage = [c.get(k) for c in children for k in ("inputTokens", "outputTokens")]
+            row["tokens_subagents"] = sum(usage) if usage and None not in usage else None
         row["findings_total"] = sum(s.get("findings_total", 0) for s in steps)
         row["findings_accepted"] = sum(s.get("findings_accepted", 0) for s in steps)
         row["verify_red_runs"] = sum(s.get("verify_red", 0) for s in steps)
@@ -200,6 +234,10 @@ def run_case(case: dict, label: str, cfg: dict, keep: bool) -> dict:
         row["files_changed"] = len(status.splitlines()) if status else 0
         write_json(run_dir / "summary.json", summ)
     finally:
+        if registered and not keep:
+            if _sh(["t3", "project", "remove", str(wt), "--force"], wt, timeout=30)[0] != 0:
+                keep = True
+                row["error"] = "T3 project cleanup failed, retained evaluation checkout"
         if not keep:
             _sh(["git", "worktree", "remove", "--force", str(wt)], repo)
             if repo == run_dir / "clone":
@@ -209,7 +247,15 @@ def run_case(case: dict, label: str, cfg: dict, keep: bool) -> dict:
 
 def cmd_run(args) -> int:
     cfg = config()
-    if args.runner:
+    if args.t3:
+        if args.runner:
+            sys.exit("choose a custom runner or --t3")
+        if not (BIN / "t3_dispatch.py").exists():
+            sys.exit("use the T3 installation for --t3")
+        cfg["_t3_profile"] = args.company or "default"
+    elif args.company or ((BIN.parent / ".t3-release").exists() and not args.runner):
+        sys.exit("use --t3 for the installed T3 runner")
+    elif args.runner:
         cfg["runner"] = args.runner
     if args.budget_usd is not None:
         cfg["budget_usd"] = args.budget_usd
@@ -333,6 +379,8 @@ def main() -> int:
     p.add_argument("--case", action="append")
     p.add_argument("--all", action="store_true")
     p.add_argument("--label", help="what is being measured, e.g. v1.1.0 or 'reviewer-prompt-b' (default: VERSION)")
+    p.add_argument("--t3", action="store_true")
+    p.add_argument("--company", choices=["wb"])
     p.add_argument("--runner", help=f"command template (default from config.json): {DEFAULT_RUNNER}")
     p.add_argument("--budget-usd", type=float)
     p.add_argument("--keep", action="store_true", help="keep the worktree for inspection")

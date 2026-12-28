@@ -5,7 +5,7 @@ description: >-
   conventions, duplication vs abstraction, and naming/layout/logging patterns on
   the branch diff.
 tools: Read, Grep, Glob, Bash
-model: coder-medium
+model: claude-sonnet-5-5
 effort: medium
 ---
 

@@ -65,6 +65,8 @@ def resolve_dir(cwd=None):
 
 
 def claude_home_dir() -> Path:
+    if (Path(__file__).resolve().parent.parent / ".t3-release").is_file():
+        return Path.home() / "Library/Application Support/agentic-loop/t3/data"
     home = os.environ.get("CLAUDE_HOME")
     return Path(home).expanduser() if home else Path.home() / ".claude"
 
@@ -91,6 +93,8 @@ def analytics_dirs() -> list[Path]:
     if env:
         return [Path(env).expanduser()]
 
+    if (Path(__file__).resolve().parent.parent / ".t3-release").is_file():
+        return [claude_home_dir() / "analytics"]
     candidates = []
     installed_skill = claude_home_dir() / "skills" / "agentic-loop"
     if installed_skill.is_dir():

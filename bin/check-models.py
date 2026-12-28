@@ -384,6 +384,12 @@ def validate_profile_file(root: Path, rpath: Path, window: str) -> list[str]:
     problems = []
     roles, roles_meta, efforts, agents, aliases = parse_routing_file(rpath, window)
     rel = rpath.relative_to(root)
+    if (root / "bin/t3_routing.py").is_file() and rpath.name in ("model-routing.md", "model-routing.wb.md"):
+        try:
+            import t3_routing
+            t3_routing.profile("wb" if ".wb." in rpath.name else "default", root)
+        except (ValueError, KeyError, TypeError, OSError) as exc:
+            problems.append(f"{rel}: invalid T3 routing: {exc}")
     if not roles or not agents:
         problems.append(f"{rel}: could not parse '## Role map' / '## Agent map' blocks")
         return problems

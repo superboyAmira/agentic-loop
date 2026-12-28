@@ -1,5 +1,9 @@
 # Settings examples for running the loop
 
+For T3 Code on macOS, follow the [T3 guide](../docs/t3-macos.md).
+Its installer manages the six T3 skills separately. The permission snippets
+below apply only to standalone Claude Code.
+
 Snippets to merge into `~/.claude/settings.json` so `/agentic-loop` runs without
 permission prompts. All personal paths are placeholders; nothing here is installed
 by `install.sh` (permissions are user-specific, the installer only wires hooks).

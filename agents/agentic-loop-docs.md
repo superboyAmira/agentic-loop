@@ -6,7 +6,7 @@ description: >-
   plan to completed/, writes .llm/verify/pr-body.md, and returns a compact
   summary so the orchestrator never loads diffs or docs sprawl.
 tools: Read, Grep, Glob, Write, Edit, Bash
-model: coder-mini
+model: claude-haiku-5-5
 effort: low
 ---
 

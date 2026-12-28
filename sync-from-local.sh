@@ -81,6 +81,23 @@ if [[ -f "$CLAUDE_HOME/agentic-loop/company" ]]; then
   [[ -z "$INSTALLED_COMPANY" ]] && INSTALLED_COMPANY="default"
 fi
 
+# Older clients predate the shared routing sections and state helpers. Check
+# before rsync --delete or any script copies can discard the T3 integration.
+if [[ "$DRY_RUN" -eq 0 && -f "$ROOT/bin/t3_routing.py" ]]; then
+  python3 - "$SRC_SKILLS/agentic-loop/references" "$INSTALLED_COMPANY" <<'PY'
+import sys
+from pathlib import Path
+
+maps = ["model-routing.md"]
+if sys.argv[2] == "default":
+    maps.append("model-routing.wb.md")
+for name in maps:
+    path = Path(sys.argv[1]) / name
+    if not path.is_file() or "## T3 routing" not in path.read_text().splitlines():
+        sys.exit("Legacy routing copy would overwrite T3 routing. Preserve local edits and update the Claude copy before sync.")
+PY
+fi
+
 RSYNC_FLAGS=(-a -c --delete --exclude='analytics/*.jsonl*' --exclude='analytics/summary.md' --exclude='analytics/.analytics.lock' --exclude='references/model-routing.default.md')
 if [[ "$INSTALLED_COMPANY" != "default" ]]; then
   # When ~/.claude uses a company profile (e.g. wb), its active model-routing.md is the company copy.

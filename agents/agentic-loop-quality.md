@@ -5,7 +5,7 @@ description: >-
   diff. Use for the Agent Review phase (parallel with the other agentic-loop-*
   reviewers).
 tools: Read, Grep, Glob, Bash
-model: coder-medium
+model: claude-sonnet-5-5
 effort: medium
 ---
 

@@ -11,6 +11,23 @@ wires itself up.
 -> 7 External Review -> 8 Critical Review -> 9 Docs & PR -> 10 Human Review
 ```
 
+## T3 Code on macOS
+
+For a corporate Mac, check the gateway before starting a new thread.
+
+```bash
+./install-t3.sh --company wb
+./install-t3.sh --doctor --company wb --smoke
+```
+
+In a fresh T3 thread, run `$agentic-loop-t3 full --company wb`. Resume with
+`$agentic-loop-t3 resume --company wb`. The separate installer adds six skills
+and keeps the existing Claude installation intact.
+
+On unrestricted Macs, use `./install-t3.sh` and `$agentic-loop-t3 full`.
+Standard routing has offline test coverage only on the corporate Mac.
+See the [T3 installation and recovery guide](docs/t3-macos.md).
+
 ## Install (client machine)
 
 ```bash

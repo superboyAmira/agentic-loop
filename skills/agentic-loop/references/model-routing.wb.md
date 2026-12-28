@@ -6,10 +6,10 @@ Installed as `~/.claude/skills/agentic-loop/references/model-routing.md` when `-
 
 ```text
 # role              = model                        effort   # context (in/out)
-planner             = msk(coder-medium, coder)     high     # 524k/16k peak | 512k/16k offpeak · parent steps 0-2
-plan-reviewer       = msk(coder-medium, coder)     high     # 524k/16k peak | 512k/16k offpeak · step 3
-external-reviewer   = msk(coder-medium, coder)     high     # 524k/16k peak | 512k/16k offpeak · step 7
-reviewer            = coder-medium                 medium   # 524k/16k · steps 5, 6, 8
+planner             = msk(coder-medium, coder)     high     # 512k/24k peak | 512k/16k offpeak · parent steps 0-2
+plan-reviewer       = msk(coder-medium, coder)     high     # 512k/24k peak | 512k/16k offpeak · step 3
+external-reviewer   = msk(coder-medium, coder)     high     # 512k/24k peak | 512k/16k offpeak · step 7
+reviewer            = coder-medium                 medium   # 512k/24k · steps 5, 6, 8
 executor            = coder-mini                   medium   # 256k/16k · step 4 implementer + fixer
 cheap               = coder-mini                   low      # 256k/16k · step -1 bootstrap + step 9 docs
 ```
@@ -52,4 +52,62 @@ agentic-loop-docs             -> cheap
 - **Before Step 0, Step 3, and Step 7**, run `python3 ~/.claude/agentic-loop/bin/check-models.py --resolve --sync` (auto-detects `~/.claude` root and active `session_id`):
   - Step 0 (when steps 0–2 run): parent must match `parent_allowed_models` (`/model coder` off-peak, `/model coder-medium` peak).
   - Steps 3 & 7: omit `model` on `Agent` calls when `pass_model_override` is `null`; pass `model: <pass_model_override>` (`fable` or `opus`) if the session crossed `10:00`/`19:00` MSK without restart.
-- **16k max output limit:** all three WB models cap output at `16k` tokens — prefer targeted `Edit` over large full-file `Write` calls.
+- **Output policy:** the service allows 24k for the peak planner and 16k for the other two models. Use a conservative 16k client cap — prefer targeted `Edit` over large full-file `Write` calls.
+
+## T3 routing
+
+This block is read only by the T3 installer and dispatcher. Reuse the Agent map above.
+The T3 profile stays fixed across Moscow windows. The proxy omits high for the core worker. Explicit medium fails on that endpoint. The manual time-limited alias is never scheduled.
+
+```json
+{
+  "roles": {
+    "planner": "parent",
+    "plan-reviewer": "core",
+    "executor": "core",
+    "reviewer": "core",
+    "external-reviewer": "parent",
+    "cheap": "support"
+  },
+  "targets": {
+    "parent": {
+      "driver": "codex",
+      "instance": "codex",
+      "model": "gpt-6.3-astra",
+      "options": {
+        "reasoningEffort": "high",
+        "serviceTier": "default"
+      },
+      "budget": 180000
+    },
+    "core": {
+      "driver": "claudeAgent",
+      "instance": "wb",
+      "model": "coder-medium",
+      "options": {
+        "effort": "high"
+      },
+      "budget": 128000,
+      "window": 161000,
+      "effective": "server_default"
+    },
+    "support": {
+      "driver": "claudeAgent",
+      "instance": "wb",
+      "model": "coder-mini",
+      "options": {
+        "effort": "low"
+      },
+      "budget": 80000,
+      "window": 113000
+    }
+  },
+  "manual": [
+    "coder",
+    "llm-medium",
+    "llm-small",
+    "Muse-Glimmer-1.5-30B",
+    "BerryLM-OS"
+  ]
+}
+```

@@ -6,7 +6,7 @@ description: >-
   after the Agent Review / smells / external / critical phases and for verify
   gate repairs.
 tools: Read, Grep, Glob, Write, Edit, Bash
-model: coder-mini
+model: claude-sonnet-5-5
 effort: medium
 ---
 

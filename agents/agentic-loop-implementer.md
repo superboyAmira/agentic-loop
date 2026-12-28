@@ -5,7 +5,7 @@ description: >-
   fresh, isolated context, runs scoped tests, updates task checkboxes in the
   plan, and returns a distilled 15-line summary to the orchestrator.
 tools: Read, Grep, Glob, Write, Edit, Bash
-model: coder-mini
+model: claude-sonnet-5-5
 effort: medium
 ---
 

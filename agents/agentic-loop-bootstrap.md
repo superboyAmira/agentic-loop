@@ -5,7 +5,7 @@ description: >-
   in an isolated context, creates .llm/manifest.json and .llm/verify.json, and
   updates .gitignore without bloating the parent orchestrator context.
 tools: Read, Grep, Glob, Write, Edit, Bash
-model: coder-mini
+model: claude-haiku-5-5
 effort: low
 ---
 
