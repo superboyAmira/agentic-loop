@@ -5,7 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ENTRIES = {
-    "agentic-loop": "Run or resume a multi-provider coding loop with verified delegation and human handoff.",
+    "agentic-loop": "Run or resume a quick local fix or the full coding loop with verified delegation.",
     "agentic-loop-brainstorm": "Explore requirements and design a change in the parent.",
     "agentic-loop-plan-make": "Write an implementation plan and delegate two independent plan reviews.",
     "agentic-loop-plan-exec": "Implement a plan with isolated tasks, scoped fixes and deterministic gates.",
@@ -41,6 +41,8 @@ def render(out_dir, host, slug, state_command, resume, profile_note):
         refs = out / "references"
         refs.mkdir(parents=True)
         shutil.copyfile(ROOT / host / "templates/dispatch.md", refs / "dispatch.md")
+        if name == "agentic-loop":
+            shutil.copyfile(reference / "quick.md", refs / "quick.md")
         for file in ("limits.md", "session-docs.md"):
             content = (reference / file).read_text()
             content = content.replace("~/.claude/agentic-loop/bin/loop-state.py", state_command)

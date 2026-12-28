@@ -221,6 +221,7 @@ cat <<EOF
 Done. In any Claude Code session:
 
   /agentic-loop              full loop (or: full | from-plan | review-only | pr-only | resume)
+  /agentic-loop quick        local fix, tests and parent verification
   /agentic-loop-brainstorm   step 1 only
   /agentic-loop-plan-make    step 2 only
   /agentic-loop-plan-exec    steps 4-4.5 only

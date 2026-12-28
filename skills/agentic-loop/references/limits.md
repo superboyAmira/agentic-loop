@@ -66,6 +66,10 @@ python3 ~/.claude/agentic-loop/bin/loop-state.py bump verify_repairs --scope 4.5
 
 ## Termination conditions
 
+For `quick`, step 4 requires one completed local fix, test evidence and a green
+gate. Step 4.5 requires the parent's verdict on the verified changes. End with
+`done` there. The plan and review requirements below apply to the full workflow.
+
 | Step | Done when | Also ends when |
 |------|-----------|----------------|
 | -1 | manifest + `.llm/verify.json` written, `.gitignore` updated | - |

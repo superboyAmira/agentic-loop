@@ -1,8 +1,19 @@
 # Agentic Loop
 
-Agentic Loop takes a coding task from planning through implementation, automated
-checks, independent review and human handoff. Claude Code, T3 Code and Cursor share the
-same six skills, twelve agent briefs and verification rules.
+Claude Code, T3 Code and Cursor share two modes, six skills, twelve agent
+briefs and the same verification rules.
+
+| Mode | When to use it | Process |
+|---|---|---|
+| `quick` | One small fix or local change | Implementation → tests → parent verification |
+| `full` (default) | Architecture, migrations, money, API changes or complex tasks | Complete workflow below |
+
+Replace `full` with `quick` in the start command for your client. Keep the
+same profile. For example, use `$agentic-loop-t3 quick --company wb Fix the empty list label`.
+An executor receives one inline task. The parent runs the project's full
+verification gate, inspects the change and test evidence, then reports the
+result. Quick runs finish at 4.5 without a plan file, review rounds or PR.
+`resume` keeps the original mode.
 
 ```text
 -1 Markup bootstrap -> 0 Index -> 1 Brainstorm -> 2 Plan Make -> 3 Plan Review
@@ -84,6 +95,7 @@ Settings snippets for running the loop without permission prompts live in
 | Command | Does |
 |---------|------|
 | `/agentic-loop` | the whole loop, with user gates |
+| `/agentic-loop quick` | one local fix, tests and parent verification |
 | `/agentic-loop full` | same, explicit |
 | `/agentic-loop from-plan` | skip -1..3, start at Plan Exec |
 | `/agentic-loop review-only` | verify gate, then steps 5-8 |

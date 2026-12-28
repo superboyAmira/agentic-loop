@@ -28,6 +28,15 @@ STEP_NAMES = {
 DEFAULT_FINGERPRINT_EXCLUDE = [".llm", "docs/agentic", "docs/plans"]
 
 
+def step_name(state, step):
+    if state.get("entry") == "quick":
+        if step == "4":
+            return "Quick fix & tests"
+        if step == "4.5":
+            return "Parent verification"
+    return STEP_NAMES.get(step, "Other")
+
+
 def claude_home() -> Path:
     env = os.environ.get("CLAUDE_HOME")
     return Path(env).expanduser() if env else Path.home() / ".claude"

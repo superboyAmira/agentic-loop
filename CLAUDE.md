@@ -15,7 +15,9 @@ same agent briefs, routing references, state writer and deterministic verify gat
 
 ## Navigation
 
-Start at `README.md`, then `claude/skills/agentic-loop/SKILL.md` (the orchestrator). The loop is
+Start at `README.md`, then `claude/skills/agentic-loop/SKILL.md` (the orchestrator).
+The `quick` entry uses steps 4 and 4.5 for a single inline task with tests and parent
+verification. See `skills/agentic-loop/references/quick.md`. The default `full` loop is
 `-1 bootstrap -> 0 index -> 1 brainstorm -> 2 plan-make -> 3 plan-review -> 4 plan-exec ->
 4.5 verify gate -> 5-8 reviews -> 9 docs & PR -> 10 human review`. Each step's detail lives
 in its sub-skill under `claude/skills/` or in `templates/phases.md` or in `skills/agentic-loop/references/`. There is no

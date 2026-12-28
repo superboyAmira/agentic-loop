@@ -70,6 +70,10 @@ class Cursor(unittest.TestCase):
         agents = list((self.cursor / "agents").glob("cursor-agentic-loop-*.md"))
         self.assertEqual(len(skills), 6)
         self.assertEqual(len(agents), 12)
+        main = self.cursor / "skills/cursor-agentic-loop"
+        self.assertIn("references/quick.md", (main / "SKILL.md").read_text())
+        self.assertIn("MODE: quick", (main / "references/quick.md").read_text())
+        self.assertIn("MODE: quick", (self.cursor / "agents/cursor-agentic-loop-implementer.md").read_text())
         for skill in skills:
             self.assertIn("name: " + skill.parent.name, skill.read_text())
             for doc in skill.parent.rglob("*.md"):

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """agentic-loop resumable state in .llm/loop-state.json (runtime, gitignored).
 
-  loop-state.py init --session 20260921-foo [--plan PATH] [--entry full] [--branch B] [--force]
+  loop-state.py init --session 20260921-foo [--plan PATH] [--entry full|quick] [--branch B] [--force]
   loop-state.py show [--json]                 where the loop is + what to do next (use to resume)
   loop-state.py step 4 in_progress|done|skipped|blocked [--note TEXT]
   loop-state.py gate plan-review pass|fail|skipped [--note TEXT]
@@ -32,13 +32,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import (  # noqa: E402
-    STEP_NAMES, STEP_ORDER, T3_BIN, append_ledger_event, git, llm_dir, load_limits, now_iso, project_root,
-    read_json, verification_key, check_owner, client, writer, write_json,
+    STEP_ORDER, T3_BIN, append_ledger_event, git, llm_dir, load_limits, now_iso, project_root,
+    read_json, step_name, verification_key, check_owner, client, writer, write_json,
 )
 
 EXIT_LIMIT = 3
 STEP_STATUSES = ("in_progress", "done", "skipped", "blocked")
 GATE_STATUSES = ("pass", "fail", "skipped")
+QUICK_STEPS = ("4", "4.5")
 CURSOR_ROUTES = Path(__file__).resolve().parent.parent / ".cursor-runtime"
 
 
@@ -64,7 +65,19 @@ def save(root: Path, st: dict) -> None:
     write_json(state_path(root), st)
 
 
+def verified_change(st):
+    verify = st.get("verify") or {}
+    return {k: verify.get(k) for k in ("fingerprint", "config")}
+
+
 def next_step(st: dict) -> str | None:
+    if st.get("entry") == "quick":
+        for step in QUICK_STEPS:
+            if st["steps"].get(step, {}).get("status") != "done":
+                return step
+        if (st.get("verify") or {}).get("status") != "pass":
+            return "4.5"
+        return None if st["steps"]["4.5"].get("approved") == verified_change(st) else "4.5"
     finished = [s for s, v in st.get("steps", {}).items() if v.get("status") in ("done", "skipped")]
     if not finished:
         return st.get("current_step") or "0"
@@ -161,6 +174,8 @@ def cmd_show(args, root: Path) -> int:
     if v:
         cfg = read_json(llm_dir(root) / "verify.json", {}) or {}
         fresh = cfg and all(v.get(k) == val for k, val in verification_key(root, cfg).items())
+        if not fresh and st.get("entry") == "quick" and nxt is None:
+            nxt = "4.5"
         print(f"verify       : {v.get('status')} at {v.get('at')}"
               + ("" if fresh else "  (stale: code changed since - re-run the gate)"))
     else:
@@ -176,8 +191,10 @@ def cmd_show(args, root: Path) -> int:
         print(f"  #{f['n']} [step {f['step']}] {f['severity']}: {f['summary']}")
     if st.get("status") == "done":
         print("next         : loop finished")
+    elif nxt is None:
+        print("next         : done (verified handoff)")
     else:
-        print(f"next         : Step {nxt} · {STEP_NAMES.get(nxt, '?')}"
+        print(f"next         : Step {nxt} · {step_name(st, nxt)}"
               + ("  (re-run `verify-gate.py check` first)" if nxt in ("5", "6", "7", "8", "9") else ""))
     return 0
 
@@ -194,6 +211,11 @@ def cmd_step(args, root: Path) -> int:
     st = load(root)
     if st["status"] == "done":
         sys.exit("loop already finished")
+    if st.get("entry") == "quick":
+        if args.id not in QUICK_STEPS or args.status == "skipped":
+            sys.exit("quick requires steps 4 and 4.5 only, in order")
+        if args.id == "4.5" and next_step(st) == "4":
+            sys.exit("finish quick implementation and tests first")
     if st["status"] in ("blocked", "awaiting_user") and args.status != "in_progress":
         sys.exit("restart the active step after resolving the block")
     if args.cmd == "start" and args.id == "4" and st.get("steps", {}).get("3", {}).get("status") == "in_progress":
@@ -221,7 +243,7 @@ def cmd_step(args, root: Path) -> int:
             })
     entry = steps.setdefault(args.id, {})
     if args.status == "in_progress":
-        resuming = ("t3" in st and st["current_step"] == args.id
+        resuming = (("t3" in st or st.get("entry") == "quick") and st["current_step"] == args.id
                     and entry.get("status") in ("in_progress", "blocked"))
         if not resuming or "started" not in entry:
             entry["started"] = time.time()
@@ -238,6 +260,8 @@ def cmd_step(args, root: Path) -> int:
         st["blocked_reason"] = None
     if args.cmd == "finish":
         from _workflow import checkpoint, report
+        if st.get("entry") == "quick" and args.id == "4.5":
+            entry["approved"] = verified_change(st)
         if args.goal:
             st["goal"] = args.goal
         line = report(root, st, args.id, args.note)
@@ -246,20 +270,27 @@ def cmd_step(args, root: Path) -> int:
         checkpoint(root, st, next_step(st))
     save(root, st)
     if args.cmd == "start":
-        append_ledger_event(root, {"type": "mark", "label": "Step " + args.id + " · " + STEP_NAMES[args.id]})
+        append_ledger_event(root, {"type": "mark", "label": "Step " + args.id + " · " + step_name(st, args.id)})
     if args.cmd == "finish":
         if "t3" in st:
             print("Send this stage report in chat now, with your decision and next action.")
         print(line)
         return 0
     suffix = f" (reset downstream steps: {', '.join(cleared)})" if cleared else ""
-    print(f"step {args.id} · {STEP_NAMES[args.id]} -> {args.status}{suffix}")
+    print(f"step {args.id} · {step_name(st, args.id)} -> {args.status}{suffix}")
     return 0
 
 
 def cmd_phase(args, root):
     from _workflow import index, checkpoint
     st = load(root)
+    if args.cmd == "step":
+        # Route legacy completions through the same gate and stage report.
+        if args.status != "done" or ("t3" not in st and st.get("entry") != "quick"):
+            return cmd_step(args, root)
+        if not args.note and st.get("entry") != "quick":
+            args.note = "Parent closed this step without a decision note."
+        args.cmd, args.goal = "finish", None
     if args.cmd == "start":
         if st["status"] == "in_progress" and st["current_step"] == args.id and (
                 st["steps"].get(args.id, {}).get("status") == "in_progress"):
@@ -278,7 +309,7 @@ def cmd_phase(args, root):
         return 0
     if st["current_step"] != args.id or st["steps"][args.id]["status"] != "in_progress":
         sys.exit("finish only the current active step")
-    if not args.note.strip():
+    if not args.note or not args.note.strip():
         sys.exit("the parent must record its decision")
     if args.id in ("0", "4", "4.5", "5", "6", "7", "8", "9", "10"):
         check_green(root)
@@ -426,6 +457,8 @@ def cmd_done(args, root: Path) -> int:
     if st["status"] != "in_progress":
         sys.exit("resume the blocked or paused loop before handoff")
     check_green(root)
+    if st.get("entry") == "quick" and next_step(st) is not None:
+        sys.exit(f"finish quick step {next_step(st)} with the parent's decision on the verified tree")
     if "t3" in st:
         import t3_dispatch
         t3_dispatch.ensure_resolved(st)
@@ -513,7 +546,7 @@ def main() -> int:
     p.add_argument("id")
     p.add_argument("status", choices=STEP_STATUSES)
     p.add_argument("--note")
-    p.set_defaults(fn=cmd_step)
+    p.set_defaults(fn=cmd_phase)
 
     p = sub.add_parser("gate")
     p.add_argument("name")
@@ -562,10 +595,6 @@ def main() -> int:
     sub.add_parser("limits").set_defaults(fn=cmd_limits)
 
     args = ap.parse_args()
-    if client() == "t3" and args.cmd == "step" and args.status == "done":
-        # Older conversations may still use this spelling after a resume.
-        args.cmd, args.fn, args.goal = "finish", cmd_phase, None
-        args.note = args.note or "Parent closed this step without a decision note."
     root = project_root(Path(args.root) if args.root else None)
     try:
         if args.cmd in ("show", "limits"):

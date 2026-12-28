@@ -1,6 +1,8 @@
 ## agentic-loop
 
-Read the execution contract and limits first. The parent judges evidence, confirms coverage and resolves conflicting findings before advancing. Accept `full` (default), `from-plan PATH`, `review-only`, `pr-only`, `resume` and `eval PATH`. {{profile}} Initialize once, passing the resolved profile through every phase. For resume validate the existing checkpoint in `.llm/verify/checkpoint.json` against state and continue at the next unfinished step. Never reset completed work.
+Read the execution contract and limits first. The parent judges evidence, confirms coverage and resolves conflicting findings before advancing. Accept `quick`, `full` (default), `from-plan PATH`, `review-only`, `pr-only`, `resume` and `eval PATH`. {{profile}} Initialize once, passing the resolved profile through every phase. For resume validate the existing checkpoint in `.llm/verify/checkpoint.json` against state and continue at the next unfinished step. Never reset completed work.
+
+For `quick` or a resumed quick entry, follow [quick mode](references/quick.md) only. One local fix, tests and parent verification (4 → 4.5 → done). Use `full` for architecture, migrations, money, API changes and complex tasks.
 
 - Full loop: when no index or project rules exist dispatch `bootstrap` at step -1. At 0 read project rules, manifest and repository status. Check verify.json against the build, lint and test commands. Initialize with G init if missing and confirm with the user. Run the baseline gate. Stop on red for a user decision.
 - Steps 1–3: read and follow [brainstorm](../{{entry}}-brainstorm/SKILL.md) then [planning](../{{entry}}-plan-make/SKILL.md) in this parent. Respect user decisions before execution.

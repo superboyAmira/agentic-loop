@@ -6,7 +6,7 @@
 
 ```bash
 S=~/.claude/agentic-loop/bin/loop-state.py
-python3 $S init --session <yyyymmdd-slug> --entry <full|from-plan|…> [--force]
+python3 $S init --session <yyyymmdd-slug> --entry <quick|full|from-plan|…> [--force]
 python3 $S set --plan docs/plans/<file>.md --branch <branch>
 python3 $S show [--json]                                  # current position + next step
 python3 $S start N
@@ -33,4 +33,4 @@ Task progress lives in plan `[x]` checkboxes; autonomous calls live in `docs/age
 3. Read `.llm/verify/checkpoint.json` if present and validate the run ID. Load only the relevant plan section, `docs/agentic/<session>/progress.md`, last Stage report in `telemetry.md`, `open_findings`.
 4. If status is `blocked`, show `blocked_reason` and escalate ([limits.md](limits.md)); if `awaiting_user`, re-ask the pending question.
 5. If next step is `5` or later, run `verify-gate.py check` — if stale or red, run `verify-gate.py run --label <step>` + repair loop first.
-6. `loop-state.py start N` and continue at step `N`.
+6. For a saved `quick` entry follow [quick mode](quick.md), including handoff after 4.5. Otherwise `loop-state.py start N` and continue at step `N`.

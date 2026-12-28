@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const ORDER = ['-1', '0', '1', '2', '3', '4', '4.5', '5', '6', '7', '8', '9', '10'];
+const FULL_ORDER = ['-1', '0', '1', '2', '3', '4', '4.5', '5', '6', '7', '8', '9', '10'];
 const NAMES = {
   '-1': 'Markup', '0': 'Index', '1': 'Brainstorm', '2': 'Plan Make',
   '3': 'Plan Review', '4': 'Plan Exec', '4.5': 'Verify Gate', '5': 'Agent Review',
@@ -52,6 +52,11 @@ if (!st || typeof st !== 'object' || !st.steps || typeof st.steps !== 'object' |
 }
 
 const steps = st.steps;
+const ORDER = st.entry === 'quick' ? ['4', '4.5'] : FULL_ORDER;
+if (st.entry === 'quick') {
+  NAMES['4'] = 'Quick fix & tests';
+  NAMES['4.5'] = 'Parent verification';
+}
 const curStep = typeof st.current_step === 'string' ? st.current_step : null;
 const isAwaiting = st.status === 'awaiting_user';
 const glyph = (id) => {

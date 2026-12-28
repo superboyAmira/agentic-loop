@@ -88,11 +88,35 @@ class Home(unittest.TestCase):
     def state(self, *args, **kwargs):
         return self.command("loop-state", *args, **kwargs)
 
-    def init(self):
+    def init(self, *args):
         self.install()
         parent = self.spec["targets"]["parent"]
         self.parent = ["--provider", parent["instance"], "--model", parent["model"]]
-        self.state("init", "--session", "fixture", "--t3", *self.parent)
+        self.state("init", "--session", "fixture", "--t3", *self.parent, *args)
+
+    def test_quick_installed_entry_resumes_without_plan_or_review_rounds(self):
+        self.init("--entry", "quick", "--goal", "Local fix")
+        skill = self.skills / "agentic-loop-t3"
+        self.assertIn("references/quick.md", (skill / "SKILL.md").read_text())
+        self.assertIn("MODE: quick", (skill / "references/quick.md").read_text())
+        write(self.project / ".llm/verify.json", {"steps": [{"name": "test", "cmd": "test -f ok"}]})
+        self.state("start", "4")
+        job = json.loads(self.state("t3-dispatch", "fix", "implementer"))
+        self.assertIn("MODE: quick", Path(job["brief"]).read_text())
+        (self.project / "ok").touch()
+        self.state("t3-record", "fix", "done", "--task-id", "test-task")
+        self.command("verify-gate", "run", "--label", "4", "--tasks", "1")
+        self.state("step", "4", "done", success=False)
+        self.assertIn("agents 1", self.state("step", "4", "done", "--note", "fix tested"))
+        self.state("t3-resume", *self.parent)
+        self.state("start", "4.5")
+        self.state("start", "5", success=False)
+        self.command("verify-gate", "check", "--label", "4.5")
+        self.state("finish", "4.5", "--note", "scope and tests checked")
+        recap = self.state("done")
+        self.assertIn("Step 4 · Quick fix & tests", recap)
+        self.assertIn("Step 4.5 · Parent verification", recap)
+        self.assertNotIn("Step 5", recap)
 
     def test_standard_offline_idempotent_and_owned_removal(self):
         report = self.install()

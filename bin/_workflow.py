@@ -8,7 +8,7 @@ import re
 import time
 from pathlib import Path
 
-from _common import STEP_NAMES, append_ledger_event, git, read_json, verification_key, write_json
+from _common import append_ledger_event, git, read_json, step_name, verification_key, write_json
 from _ledger import resolve_dir
 
 REVIEWERS = ("testing", "implementation", "quality", "documentation", "simplification")
@@ -130,7 +130,8 @@ def checkpoint(root, state, next_step):
                     done = "[ ]" not in part and "[x]" in part.lower()
                     (completed if done else pending).append(part.splitlines()[0][:140])
     doc = dict(run_id=state["run_id"], client=state["client"], session=state["session"],
-               goal=state.get("goal"), plan=plan, completed_tasks=completed, pending_tasks=pending,
+               entry=state.get("entry"), goal=state.get("goal"), plan=plan,
+               completed_tasks=completed, pending_tasks=pending,
                decisions={k: v["note"] for k, v in state["steps"].items() if v.get("note")},
                open_findings=[f for f in state["open_findings"] if f["status"] == "open"],
                verify=state.get("verify"), next_step=next_step,
@@ -175,8 +176,7 @@ def stage_summary(root, state, step):
                            context=parent["context_last"] or None,
                            parent_tokens=rep.total_in(parent) + parent["out"] if rep.total_in(parent) else None,
                            child_tokens=sub["in"] + sub["out"] if sub["in"] else None)
-    step_name = STEP_NAMES[step]
-    line = (f"Step {step} · {step_name} · {metrics['seconds']}s · verify {gate} · "
+    line = (f"Step {step} · {step_name(state, step)} · {metrics['seconds']}s · verify {gate} · "
             f"{metrics['accepted']} accepted / {metrics['rejected']} rejected")
     if metrics.get("children") is not None:
         line += f" · {metrics['children']} agents"

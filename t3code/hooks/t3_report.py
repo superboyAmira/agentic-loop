@@ -1,13 +1,13 @@
 """Report T3 jobs using only provider-reported usage."""
 import json
 
-from _common import STEP_NAMES, STEP_ORDER
+from _common import STEP_ORDER, step_name
 
 
 def stage_line(state, step, events, gate, metrics):
     entry = state["steps"][step]
     if "started" not in entry:
-        return f"Step {step} · {STEP_NAMES[step]} · {entry['status']} · verify {gate} · timing and usage unavailable"
+        return f"Step {step} · {step_name(state, step)} · {entry['status']} · verify {gate} · timing and usage unavailable"
     jobs = [job for job in state["t3"]["jobs"].values()
             if job["step"] == step and job["started"] >= entry["started"]]
     pending = sum(job["status"] in ("reserved", "running") for job in jobs)
@@ -20,7 +20,7 @@ def stage_line(state, step, events, gate, metrics):
     status = entry["status"]
     if state["status"] in ("awaiting_user", "blocked") and status == "in_progress":
         status = state["status"]
-    parts = [f"Step {step} · {STEP_NAMES[step]} · {status}", f"{metrics['seconds']}s",
+    parts = [f"Step {step} · {step_name(state, step)} · {status}", f"{metrics['seconds']}s",
              f"verify {gate}"]
     if metrics["verify_runs"]:
         parts.append(f"runs {metrics['verify_runs']} ({metrics['red']} red)")

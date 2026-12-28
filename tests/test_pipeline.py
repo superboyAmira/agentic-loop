@@ -519,6 +519,12 @@ class TestLoopHud(unittest.TestCase):
             self.assertIn("?", r.stdout)
             self.assertIn("Plan Make", r.stdout)
 
+            (root / ".llm" / "loop-state.json").write_text(json.dumps({
+                "entry": "quick", "status": "in_progress", "current_step": "4.5",
+                "steps": {"4": {"status": "done"}, "4.5": {"status": "in_progress"}},
+            }))
+            self.assertIn("1/2 · Parent verification", self._run_hud(root).stdout)
+
             # 3. from-plan skipped count uses active steps (5/8, not 5/13) and preserves !2
             (root / ".llm" / "loop-state.json").write_text(json.dumps({
                 "status": "in_progress", "current_step": "8",

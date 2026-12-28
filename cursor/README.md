@@ -1,7 +1,8 @@
 # Agentic Loop for Cursor
 
 From the repository root, run `./cursor/install.sh` with Bash and Python 3.8+
-available. Reload the Cursor window. Use `/cursor-agentic-loop full` to start
+available. Reload the Cursor window. Use `/cursor-agentic-loop quick` for one
+local fix with tests and parent verification, `/cursor-agentic-loop full` for the complete workflow
 and `/cursor-agentic-loop resume` to resume. The six original command names
 remain available. The same entry accepts `from-plan PATH`, `review-only`,
 `pr-only` and `eval PATH`.

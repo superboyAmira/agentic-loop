@@ -43,6 +43,48 @@ class Workflow(unittest.TestCase):
         self.cfg.write_text(json.dumps({"steps": [{"name": "test" + str(i), "cmd": cmd}
                                                   for i, cmd in enumerate(commands)]}))
 
+    def test_quick_requires_tests_and_parent_approval_of_current_change(self):
+        self.assertEqual(json.loads(self.state("show", "--json"))["entry"], "full")
+        self.state("init", "--force", "--session", "fix", "--entry", "quick", "--goal", "Fix title")
+        self.assertIn("Step 4 · Quick fix", self.state("show"))
+        for step in ("0", "3", "4.5", "5", "9"):
+            self.state("start", step, good=False)
+        self.state("step", "4", "skipped", good=False)
+        self.state("start", "4")
+        self.rules("test -f title", "true")
+        self.gate("run", good=False)
+        self.state("finish", "4", "--note", "red", good=False)
+        (self.root / "title").write_text("fixed")
+        self.gate("run", "--only", "test0")
+        self.state("step", "4", "done", "--note", "partial", good=False)
+        self.gate("run", "--label", "4", "--tasks", "1")
+        self.state("done", good=False)
+        self.state("finish", "4", "--note", "correct title tested")
+        path = self.llm / "verify/checkpoint.json"
+        point = json.loads(path.read_text())
+        self.assertEqual((point["entry"], point["plan"], point["next_step"]), ("quick", None, "4.5"))
+        self.state("start", "4.5")
+        self.state("await", "confirm scope")
+        self.state("start", "4.5")
+        self.state("step", "4.5", "done", good=False)
+        self.state("done", good=False)
+        self.gate("check", "--label", "4.5")
+        self.state("finish", "4.5", "--note", "checked the title")
+        self.assertIsNone(json.loads(path.read_text())["next_step"])
+        self.assertIn("done (verified handoff)", self.state("show"))
+        (self.root / "title").write_text("edited again")
+        self.assertIn("Step 4.5", self.state("show"))
+        self.state("done", good=False)
+        self.gate("run")
+        self.state("done", good=False)
+        self.assertIn("Step 4.5", self.state("show"))
+        self.state("start", "4.5")
+        self.state("finish", "4.5", "--note", "rechecked the change")
+        self.state("done")
+        rec = json.loads((self.home / "metrics/loops.jsonl").read_text())
+        self.assertEqual(rec["entry"], "quick")
+        self.assertEqual(rec["efficiency"]["verified_tasks"], 1)
+
     def test_rule_changes_new_runs_and_in_flight_edits_invalidate_success(self):
         self.gate("run")
         self.rules("false")
@@ -143,6 +185,9 @@ class Workflow(unittest.TestCase):
 
     def test_claude_hook_scoped_denial_and_no_raw_content(self):
         self.call("bash", ROOT / "claude/install.sh", "--company", "wb")
+        skill = self.home / ".claude/skills/agentic-loop"
+        self.assertIn("references/quick.md", (skill / "SKILL.md").read_text())
+        self.assertIn("MODE: quick", (skill / "references/quick.md").read_text())
         script = self.home / ".claude/agentic-loop/hooks/telemetry-collect.sh"
         self.state("start", "4")
         body = dict(cwd=str(self.root), session_id="session", agent_id="worker",

@@ -1,7 +1,8 @@
 ---
 name: agentic-loop
 description: >-
-  Full agentic work loop for Claude Code: step -1 markup bootstrap → index →
+  Quick local fix with tests and parent verification, or the full agentic
+  work loop for Claude Code: step -1 markup bootstrap → index →
   brainstorm → plan-make → plan review → plan-exec → deterministic verify
   gate → multi-phase review → docs-pr → human handoff. Resumable from
   .llm/loop-state.json. Use when the user says agentic-loop, /agentic-loop,
@@ -58,12 +59,15 @@ You are the **orchestrator**. Steps `0–2` run in the parent session; all heavy
 | 10 | Human Review | Handoff + `loop-state.py done` | — |
 
 **Entry arguments** (`/agentic-loop <arg>`):
+- `quick`: one small local fix → tests → parent verification. Follow [quick mode](references/quick.md) only, including when resuming a quick entry. Check existing state first. Use the Step 0 init command with `--entry quick` and start at 4. Dispatch `agentic-loop-implementer` via `Agent` and `agentic-loop-fixer` for repairs. Stop after 4.5 and `done`.
 - `full` (default): `-1 -> 10` with user gates
 - `from-plan`: skip `-1..3`, start at `4`
 - `review-only`: `4.5 -> 8` (gate runs first)
 - `pr-only`: `9 -> 10` (`verify-gate.py check` first)
 - `resume`: continue from `.llm/loop-state.json`
 - `eval <plan>`: non-interactive replay (`AGENTIC_LOOP_EVAL=1`)
+
+Use `full` for architecture, migrations, money, API changes and complex work.
 
 ## Every step protocol
 

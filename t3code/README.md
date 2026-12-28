@@ -16,6 +16,12 @@ Check that the skill picker lists `agentic-loop-t3` and its five siblings with s
 $agentic-loop-t3 full --company wb
 ```
 
+For a small local fix, use `$agentic-loop-t3 quick --company wb` followed by
+the task. Expect two chat reports covering the fix and tests (4) and the
+parent's verification (4.5). The same WB routing and full project gate apply.
+Use `full` (the default) for architecture, migrations, money, API changes and
+complex tasks. Resume either mode with `$agentic-loop-t3 resume --company wb`.
+
 **Check the gateway before sending even the first message.** A skill runs after the parent receives the message. It cannot redirect that request or enforce network policy for unrelated T3 features. Keep all external inference, including independent review, summaries and background work, on the approved AGC connection. Do not use direct providers for those features. The installer checks local configuration and the T3 provider cache. It does not inspect individual outbound packets.
 
 ### What the installer checks

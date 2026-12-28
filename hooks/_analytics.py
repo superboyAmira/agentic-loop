@@ -31,13 +31,13 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "bin"))
 
 from _common import (  # noqa: E402
-    STEP_NAMES, STEP_ORDER, check_owner, client, llm_dir, load_limits, now_iso, project_root, read_json,
+    STEP_NAMES, STEP_ORDER, check_owner, client, llm_dir, load_limits, now_iso, project_root, read_json, step_name,
 )
 from _ledger import analytics_dirs, claude_home_dir, ensure_analytics_dir, resolve_dir  # noqa: E402
 
 SCHEMA_VERSION = 1
 
-ALLOWED_ENTRIES = {"full", "from-plan", "review-only", "pr-only", "resume", "eval", "standalone"}
+ALLOWED_ENTRIES = {"quick", "full", "from-plan", "review-only", "pr-only", "resume", "eval", "standalone"}
 ALLOWED_STATUSES = {"done", "blocked", "awaiting_user", "in_progress", "stopped"}
 ALLOWED_STEP_STATUSES = {"done", "skipped", "blocked", "in_progress"}
 ALLOWED_SEVERITIES = ("CRITICAL", "MAJOR", "MINOR", "NIT")
@@ -486,7 +486,7 @@ def collect_loop_record(root: Path | None = None, status_override: str | None = 
         sid = _step_from_label(m.get("label", ""), rep.STEP_IN_LABEL)
         slot = step_map.setdefault(sid, {
             "step": sid,
-            "name": STEP_NAMES.get(sid, "Other"),
+            "name": step_name(state, sid),
             "status": "done",
             "segments": 0,
             "wall_s": 0.0,
@@ -536,7 +536,7 @@ def collect_loop_record(root: Path | None = None, status_override: str | None = 
             step_map[sid]["status"] = st_clean
         else:
             step_map[sid] = {
-                "step": sid, "name": STEP_NAMES[sid], "status": st_clean,
+                "step": sid, "name": step_name(state, sid), "status": st_clean,
                 "segments": 0, "wall_s": None,
                 "parent_in": 0, "parent_out": 0, "messages": 0,
                 "sub_agents": 0, "sub_in": 0, "sub_out": 0, "context_peak": 0,
