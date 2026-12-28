@@ -318,6 +318,15 @@ def cmd_mark(args):
 def cmd_report(args):
     d, evt, sess = ledger_paths()
     events = read_events(evt)
+    if (HERE / "cursor_report.py").is_file():
+        import cursor_report
+        label, window = cursor_report.split_stages(_current_loop_events(events))[-1]
+        print(cursor_report.render_report(label, cursor_report.aggregate(window), args.step, args.name))
+        for key, formatter in (("findings", _findings_line), ("verify", _gate_line)):
+            detail = formatter([e for e in window if e.get("type") == key])
+            if detail:
+                print(f"- {key}: {detail}")
+        return 0
     ms = marks(events)
     start = None
     label = args.name or ""
@@ -560,32 +569,17 @@ def _current_loop_events(events):
     return events
 
 
-def t3_summary(events, as_json):
-    jobs = [e for e in events if e.get("type") == "t3_child"]
-    if as_json:
-        print(json.dumps({"steps": _summary_rows(events, []), "children": jobs,
-                          "limit_hits": [e for e in events if e.get("type") == "limit_hit"],
-                          "tokens_source": "reported T3 usage only"}))
-    else:
-        print("| Job | Provider | Model | Status | Seconds | Input | Output |")
-        print("|---|---|---|---|---|---|---|")
-        for job in jobs:
-            route = job["target"]
-            values = [job["job"], route["providerInstanceId"], route["model"], job["status"],
-                      round(job["durationMs"] / 1000, 1), job["inputTokens"], job["outputTokens"]]
-            print("| " + " | ".join("unknown" if v is None else str(v) for v in values) + " |")
-        print("Requested targets and reported T3 usage only. Child transcripts are excluded.")
-    return 0
-
-
 def cmd_summary(args):
     d, evt, sess = ledger_paths()
     events = read_events(evt)
     if not getattr(args, "all_history", False):
         events = _current_loop_events(events)
-    if (Path(__file__).resolve().parent.parent / ".t3-release").exists() or any(
-            e.get("type") == "t3_child" for e in events):
-        return t3_summary(events, args.json)
+    if (HERE / "cursor_report.py").is_file():
+        import cursor_report
+        return cursor_report.summary(events, args.json, _summary_rows(events, []))
+    if (HERE / "t3_report.py").is_file():
+        import t3_report
+        return t3_report.summary(events, args.json, _summary_rows(events, []))
     ms = marks(events)
     tps = all_transcripts(events, sess)
     tp = tps[-1] if tps else None
@@ -639,10 +633,12 @@ def cmd_status(args):
     events = read_events(evt)
     kinds = {}
     for e in events:
-        k = e.get("hook_event_name") or e.get("type") or "?"
+        k = e.get("hook_event_name") or e.get("hook") or e.get("type") or "?"
         kinds[k] = kinds.get(k, 0) + 1
     print(f"event kinds     : {kinds or '(none)'}")
     print(f"marks recorded  : {len(marks(events))}")
+    if (HERE / "cursor_report.py").is_file():
+        return 0
 
     tp, sessinfo = load_transcript(sess)
     if sessinfo:

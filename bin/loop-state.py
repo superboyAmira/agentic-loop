@@ -31,13 +31,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import (  # noqa: E402
-    STEP_NAMES, STEP_ORDER, append_ledger_event, git, llm_dir, load_limits, now_iso, project_root,
+    STEP_NAMES, STEP_ORDER, T3_BIN, append_ledger_event, git, llm_dir, load_limits, now_iso, project_root,
     read_json, tree_fingerprint, write_json,
 )
 
 EXIT_LIMIT = 3
 STEP_STATUSES = ("in_progress", "done", "skipped", "blocked")
 GATE_STATUSES = ("pass", "fail", "skipped")
+CURSOR_ROUTES = Path(__file__).resolve().parent.parent / ".cursor-runtime"
 
 
 def state_path(root: Path) -> Path:
@@ -48,6 +49,9 @@ def load(root: Path) -> dict:
     st = read_json(state_path(root))
     if not isinstance(st, dict):
         sys.exit("no .llm/loop-state.json - run `loop-state.py init --session <slug>` first")
+    if "cursor" in st or CURSOR_ROUTES.exists():
+        if "cursor" not in st or st["cursor"] != read_json(CURSOR_ROUTES):
+            sys.exit("resume with the original client and Cursor routing")
     return st
 
 
@@ -111,6 +115,8 @@ def cmd_init(args, root: Path) -> int:
     }
     if route:
         st["t3"] = route
+    if CURSOR_ROUTES.exists():
+        st["cursor"] = read_json(CURSOR_ROUTES)
     save(root, st)
     append_ledger_event(root, {"type": "loop_init", "run_id": run_id, "entry": args.entry})
     print(f"initialised {path.relative_to(root)} (session {args.session}, entry {args.entry}, run {run_id})")
@@ -163,10 +169,18 @@ def cmd_show(args, root: Path) -> int:
     return 0
 
 
+def check_green(root):
+    gate = Path(__file__).with_name("verify-gate.py")
+    if subprocess.run([sys.executable, str(gate), "--root", str(root), "check"], capture_output=True).returncode:
+        sys.exit("blocked by red, absent or stale verify gate")
+
+
 def cmd_step(args, root: Path) -> int:
     if args.id not in STEP_ORDER:
         sys.exit(f"unknown step {args.id!r}; expected one of {STEP_ORDER}")
     st = load(root)
+    if "cursor" in st and args.id in ("5", "6", "7", "8", "9", "10") and args.status == "in_progress":
+        check_green(root)
     steps = st.setdefault("steps", {})
     cleared = []
     if args.status == "in_progress":
@@ -331,6 +345,8 @@ def cmd_await(args, root: Path) -> int:
 
 def cmd_done(args, root: Path) -> int:
     st = load(root)
+    if "cursor" in st:
+        check_green(root)
     if "t3" in st:
         import t3_dispatch
         if st["status"] != "in_progress" or any(
@@ -384,7 +400,8 @@ def main() -> int:
     p.add_argument("--branch")
     p.add_argument("--force", action="store_true")
     p.set_defaults(fn=cmd_init, t3=False, company=None, provider=None, model=None, snapshot=None)
-    if (Path(__file__).parent / "t3_dispatch.py").is_file():
+    if (T3_BIN / "t3_dispatch.py").is_file():
+        sys.path.insert(0, str(T3_BIN))
         import t3_dispatch
         p.add_argument("--t3", action="store_true")
         t3_dispatch.parent_arguments(p)

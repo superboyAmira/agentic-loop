@@ -1,7 +1,7 @@
 ---
 name: agentic-loop-plan-make
 description: >-
-  Create a structured implementation plan in docs/plans/yyyymmdd-<task>.md,
+  Create a structured implementation plan in docs/plans/yyyymmdd-task.md,
   persist planning dialogue under docs/agentic/, then plan-review with two
   agentic-loop-plan-review subagents (completeness + scope lenses). Use when
   the user says agentic-loop-plan-make, plan-make, write a plan, or after

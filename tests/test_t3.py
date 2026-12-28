@@ -16,12 +16,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 BIN = Path(__file__).resolve().parents[1] / "bin"
-sys.path.insert(0, str(BIN))
+T3_BIN = BIN.parent / "t3code/bin"
+sys.path[:0] = [str(T3_BIN), str(BIN)]
 import t3_providers as providers
 import t3_routing as routes
 import t3_setup as setup
 
-module = importlib.util.spec_from_file_location("installer", BIN / "t3-install.py")
+module = importlib.util.spec_from_file_location("installer", T3_BIN / "t3-install.py")
 installer = importlib.util.module_from_spec(module)
 module.loader.exec_module(installer)
 
@@ -207,14 +208,15 @@ class Home(unittest.TestCase):
 
     def test_sync_prevents_destructive_import_from_older_client(self):
         root = self.home / "source"
-        (root / "bin").mkdir(parents=True)
-        (root / "bin/t3_routing.py").touch()
-        src = BIN.parent / "sync-from-local.sh"
-        shutil.copy(src, root)
+        (root / "t3code/bin").mkdir(parents=True)
+        (root / "t3code/bin/t3_routing.py").touch()
+        (root / "claude").mkdir()
+        src = BIN.parent / "claude/sync-from-local.sh"
+        shutil.copy(src, root / "claude")
         old = self.home / ".claude/skills/agentic-loop/references"
         old.mkdir(parents=True)
         (old / "model-routing.md").write_text("## Role map\n")
-        cmd = subprocess.run(["bash", str(root / src.name)], cwd=root, text=True, capture_output=True)
+        cmd = subprocess.run(["bash", str(root / "claude" / src.name)], cwd=root, text=True, capture_output=True)
         self.assertNotEqual(cmd.returncode, 0)
         self.assertIn("would overwrite T3 routing", cmd.stderr)
         self.assertFalse((root / "skills").exists())

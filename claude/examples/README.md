@@ -1,6 +1,6 @@
 # Settings examples for running the loop
 
-For T3 Code on macOS, follow the [T3 guide](../docs/t3-macos.md).
+For T3 Code on macOS, follow the [T3 guide](../../t3code/README.md).
 Its installer manages the six T3 skills separately. The permission snippets
 below apply only to standalone Claude Code.
 

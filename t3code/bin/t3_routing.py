@@ -8,6 +8,8 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+if not (ROOT / ".t3-release").is_file():
+    ROOT = ROOT.parent
 ROLES = {"planner", "plan-reviewer", "executor", "reviewer", "external-reviewer", "cheap"}
 
 

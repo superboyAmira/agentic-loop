@@ -1,27 +1,30 @@
 # Agentic Loop
 
-Agentic Loop supports Claude Code and the macOS version of T3 Code. Both clients use the
+Agentic Loop supports Claude Code, T3 Code on macOS and Cursor. All three use the
 same agent briefs, routing references, state writer and deterministic verify gate.
 
 - Claude Code uses `./install.sh` and `/agentic-loop`. The installer copies skills,
   agents and scripts into the configured Claude home and wires telemetry hooks.
 - T3 Code uses `./install-t3.sh` and `$agentic-loop-t3`. The installer renders six
-  entry points from `templates/t3/` and the shared sources. See
-  [T3 setup and routing](docs/t3-macos.md). On corporate Macs, use `--company wb`
+  entry points from `t3code/templates/` and `templates/phases.md` and the shared sources. See
+  [T3 setup and routing](t3code/README.md). On corporate Macs, use `--company wb`
   for installation and new runs. Keep standard-profile tests offline there.
+
+- Cursor uses `./cursor/install.sh` and `/cursor-agentic-loop`. Its hooks and
+  native Task instructions live under `cursor/`. Test offline on corporate Macs.
 
 ## Navigation
 
-Start at `README.md`, then `skills/agentic-loop/SKILL.md` (the orchestrator). The loop is
+Start at `README.md`, then `claude/skills/agentic-loop/SKILL.md` (the orchestrator). The loop is
 `-1 bootstrap -> 0 index -> 1 brainstorm -> 2 plan-make -> 3 plan-review -> 4 plan-exec ->
 4.5 verify gate -> 5-8 reviews -> 9 docs & PR -> 10 human review`. Each step's detail lives
-in its sub-skill under `skills/` or in `skills/agentic-loop/references/`. There is no
+in its sub-skill under `claude/skills/` or in `templates/phases.md` or in `skills/agentic-loop/references/`. There is no
 `Makefile` and no build system here; the scripts are the surface.
 
 ## Stack
 
 - Python 3.8+ (target the floor; do not use 3.9+ syntax in `bin/`, `hooks/`, or `tests/`), stdlib only.
-- Optional Node.js ESM for `bin/loop-hud.mjs` (used only when wired into `claude-hud --extra-cmd`).
+- Optional Node.js ESM for `claude/bin/loop-hud.mjs` (used only when wired into `claude-hud --extra-cmd`).
 - Bash (`set -euo pipefail`) for install / sync / release.
 - Skills and agents are Claude Code markdown; subagent `model:` / `effort:` come from the
   role map (below), never hand-set.
@@ -33,10 +36,10 @@ in its sub-skill under `skills/` or in `skills/agentic-loop/references/`. There 
 ```bash
 python3 bin/check-models.py                 # model-routing drift; the gate release.sh blocks on
 python3 bin/check-models.py --fix           # regenerate agents/*.md model/effort from the role map
-python3 -m py_compile bin/*.py hooks/*.py tests/*.py   # syntax-check the scripts
+python3 -m py_compile bin/*.py hooks/*.py tests/*.py */bin/*.py */hooks/*.py   # syntax-check the scripts
 python3 -m unittest discover -s tests -v    # pipeline smoke & regression tests
-for script in install.sh install-t3.sh sync-from-local.sh release.sh; do bash -n "$script" || exit 1; done
-node --check bin/loop-hud.mjs               # when node is available
+for script in *.sh */*.sh */hooks/*.sh; do bash -n "$script" || exit 1; done
+node --check claude/bin/loop-hud.mjs               # when node is available
 ./install.sh                                # client: repo -> ~/.claude
 ./install-t3.sh --company wb                # client: corporate T3 setup and worker checks
 ./sync-from-local.sh                        # maintainer: ~/.claude -> repo (no push without --push)
@@ -60,7 +63,7 @@ node --check bin/loop-hud.mjs               # when node is available
 - **Two maintainer faces, never both in one commit's intent.** `install.sh` is client-side
   (repo -> `~/.claude`), `sync-from-local.sh` pulls edits back (~/.claude -> repo). Neither
   pushes without `--push`; `release.sh` never force-pushes and refuses with model-routing
-  drift. Touch only `skills/`, `agents/`, `hooks/`, `bin/`, `VERSION`, `CHANGELOG.md`.
+  drift. Keep client-specific changes under the matching client directory.
 - Default branch is `main`. Branch from it and push to it; no force-push.
 - **The verify gate is deterministic and blocking.** `bin/verify-gate.py` runs the project's
   build/lint/test from `.llm/verify.json` and blocks reviews and the PR on a red or stale
@@ -76,7 +79,7 @@ node --check bin/loop-hud.mjs               # when node is available
   Do not use bash `grep`, `rg`, `find`, `cat`, `sed` for code work. Bash is for execution:
   `python3`, `bash`, `git`.
 - 3+ steps: start with `TodoWrite`. Unresolved design: plan mode before editing.
-- Definition of done: `python3 bin/check-models.py` exits 0 (no drift), `python3 -m unittest discover -s tests` passes, `py_compile` is clean on every touched Python file, `node --check bin/loop-hud.mjs` passes when `bin/loop-hud.mjs` is touched, and any shell you touched passes `bash -n`. If you changed a routing map, you also ran `--fix` and (or noted the need for) `./install.sh`. Paste the result; never claim a change is wired up without running `check-models.py`.
+- Definition of done: `python3 bin/check-models.py` exits 0 (no drift), `python3 -m unittest discover -s tests` passes, `py_compile` is clean on every touched Python file, `node --check claude/bin/loop-hud.mjs` passes when `claude/bin/loop-hud.mjs` is touched, and any shell you touched passes `bash -n`. If you changed a routing map, you also ran `--fix` and (or noted the need for) `./install.sh`. Paste the result; never claim a change is wired up without running `check-models.py`.
 - Before changing a role, grep `agents/`, `skills/` and `README.md` for its current model so
   the change lands everywhere the Role map is consulted, not just one file.
 

@@ -1,9 +1,9 @@
 ---
 name: agentic-loop
 description: >-
-  Full agentic work loop for Claude Code: step -1 markup bootstrap -> index ->
-  brainstorm -> plan-make -> plan review -> plan-exec -> deterministic verify
-  gate -> multi-phase review -> docs-pr -> human handoff. Resumable from
+  Full agentic work loop for Claude Code: step -1 markup bootstrap → index →
+  brainstorm → plan-make → plan review → plan-exec → deterministic verify
+  gate → multi-phase review → docs-pr → human handoff. Resumable from
   .llm/loop-state.json. Use when the user says agentic-loop, /agentic-loop,
   run the loop, agentic cycle, resume the loop, or wants the full workflow.
 ---

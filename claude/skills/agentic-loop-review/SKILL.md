@@ -3,7 +3,7 @@ name: agentic-loop-review
 description: >-
   Multi-phase post-implementation review behind a deterministic verify gate:
   5 parallel agents (Quality, Implementation, Testing, Documentation,
-  Simplification) -> Fixer loop, then code smells, external review
+  Simplification) → Fixer loop, then code smells, external review
   (independent brief), critical-only; the gate re-runs after every fixer and
   review yield is recorded per reviewer. Use when the user says
   agentic-loop-review, review, agentic review, code smells, external review,

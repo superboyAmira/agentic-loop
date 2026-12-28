@@ -5,6 +5,7 @@ import hashlib
 import os
 from pathlib import Path
 
+CURSOR = (Path(__file__).resolve().parent / "cursor_report.py").is_file()
 ROTATE_BYTES = 20 * 1024 * 1024
 
 
@@ -50,7 +51,7 @@ def resolve_dir(cwd=None):
       2. <cwd>/.llm/telemetry   (when <cwd>/.llm exists — Step -1 creates it)
       3. ~/.claude/agentic-loop/telemetry/<hash of cwd>
     """
-    env = os.environ.get("CLAUDE_LOOP_TELEMETRY_DIR")
+    env = os.environ.get("CURSOR_LOOP_TELEMETRY_DIR" if CURSOR else "CLAUDE_LOOP_TELEMETRY_DIR")
     if env:
         return Path(env).expanduser()
 
@@ -58,6 +59,8 @@ def resolve_dir(cwd=None):
     llm = base / ".llm"
     if llm.is_dir():
         target = llm / "telemetry"
+        if CURSOR:
+            target = target / "cursor"
         _migrate_fallback_ledger(base, target)
         return target
 
@@ -65,6 +68,8 @@ def resolve_dir(cwd=None):
 
 
 def claude_home_dir() -> Path:
+    if CURSOR:
+        return Path(__file__).resolve().parents[3]
     if (Path(__file__).resolve().parent.parent / ".t3-release").is_file():
         return Path.home() / "Library/Application Support/agentic-loop/t3/data"
     home = os.environ.get("CLAUDE_HOME")
@@ -89,6 +94,8 @@ def analytics_dirs() -> list[Path]:
       2. ~/.claude/skills/agentic-loop/analytics/ (installed skill directory)
       3. <repo>/skills/agentic-loop/analytics/ (via .source-repo marker or running from repo clone)
     """
+    if CURSOR:
+        return [claude_home_dir() / "agentic-loop/analytics"]
     env = os.environ.get("CLAUDE_LOOP_ANALYTICS_DIR")
     if env:
         return [Path(env).expanduser()]

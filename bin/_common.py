@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+T3_BIN = HERE.parent / "t3code/bin" if (HERE.parent / "t3code/bin").is_dir() else HERE
+
 # hooks/ is a sibling of bin/ both in the repo and in ~/.claude/agentic-loop/
 sys.path.insert(0, str(HERE.parent / "hooks"))
 

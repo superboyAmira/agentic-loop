@@ -28,7 +28,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import (  # noqa: E402
-    DEFAULT_FINGERPRINT_EXCLUDE, claude_home, git, now_iso, project_root, read_json, write_json,
+    DEFAULT_FINGERPRINT_EXCLUDE, T3_BIN, claude_home, git, now_iso, project_root, read_json, write_json,
 )
 
 BIN = Path(__file__).resolve().parent
@@ -250,8 +250,9 @@ def cmd_run(args) -> int:
     if args.t3:
         if args.runner:
             sys.exit("choose a custom runner or --t3")
-        if not (BIN / "t3_dispatch.py").exists():
+        if not (T3_BIN / "t3_dispatch.py").exists():
             sys.exit("use the T3 installation for --t3")
+        sys.path.insert(0, str(T3_BIN))
         cfg["_t3_profile"] = args.company or "default"
     elif args.company or ((BIN.parent / ".t3-release").exists() and not args.runner):
         sys.exit("use --t3 for the installed T3 runner")

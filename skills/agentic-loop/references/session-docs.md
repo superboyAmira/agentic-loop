@@ -17,4 +17,4 @@ Brainstorm and planning outcomes must be persisted to structured files before le
 
 - Flush user answers and passing constraints (`"no new deps"`, `"backwards-compatible"`) immediately so compaction cannot drop them.
 - Link `docs/agentic/yyyymmdd-<slug>/` from the plan's `## Overview`. Match the project's documentation language.
-- Session scratch (`docs/agentic/...`) may be gitignored and must **not** be added to `.llm/manifest.json`; durable operator/business docs (`docs/business/...`) must be git-trackable and indexed in `.llm/manifest.json` (see [step-minus-one.md](step-minus-one.md)).
+- Session scratch (`docs/agentic/...`) may be gitignored and must **not** be added to `.llm/manifest.json`; durable operator/business docs (`docs/business/...`) must be git-trackable and indexed in `.llm/manifest.json` during bootstrap.

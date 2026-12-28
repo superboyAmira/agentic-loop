@@ -60,6 +60,7 @@ class TestPython38Compatibility(unittest.TestCase):
             list(BIN.glob("*.py"))
             + list(HOOKS.glob("*.py"))
             + list((REPO / "tests").glob("*.py"))
+            + [p for host in ("claude", "cursor", "t3code") for p in (REPO / host).rglob("*.py")]
         )
         self.assertTrue(files)
         for f in files:
@@ -482,7 +483,7 @@ class TestInstallAndSync(unittest.TestCase):
                 cwd=REPO, env=env, capture_output=True, text=True,
             )
             self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertIn("would update: bin/loop-hud.mjs", r.stdout)
+            self.assertIn("would update: claude/bin/loop-hud.mjs", r.stdout)
             self.assertIn("would update: skills/agentic-loop/references/model-routing.wb.md", r.stdout)
             # Must appear only once (not duplicated by rsync + cp clash)
             self.assertEqual(r.stdout.count("model-routing.wb.md"), 1)
@@ -495,7 +496,7 @@ class TestLoopHud(unittest.TestCase):
             self.skipTest("node binary not available")
 
     def _run_hud(self, cwd: Path) -> subprocess.CompletedProcess:
-        return subprocess.run([self.node, str(BIN / "loop-hud.mjs")], cwd=cwd, capture_output=True, text=True)
+        return subprocess.run([self.node, str(REPO / "claude/bin/loop-hud.mjs")], cwd=cwd, capture_output=True, text=True)
 
     def test_hud_edge_cases(self):
         with tempfile.TemporaryDirectory() as td:

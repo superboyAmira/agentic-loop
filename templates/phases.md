@@ -1,12 +1,12 @@
 ## agentic-loop
 
-Read the execution contract first. Accept `full` (default), `from-plan PATH`, `review-only`, `pr-only`, `resume` and `eval PATH`. Accept `--company wb` anywhere. Reject unknown companies. Initialize once, passing the resolved profile through every phase. For resume validate the existing checkpoint and continue at the next unfinished step. Never reset completed work.
+Read the execution contract first. Accept `full` (default), `from-plan PATH`, `review-only`, `pr-only`, `resume` and `eval PATH`. {{profile}} Initialize once, passing the resolved profile through every phase. For resume validate the existing checkpoint and continue at the next unfinished step. Never reset completed work.
 
 - Full loop: when no index or project rules exist dispatch `bootstrap` at step -1. At 0 read project rules, manifest and repository status. Check verify.json against the build, lint and test commands. Initialize with G init if missing and confirm with the user. Run the baseline gate. Stop on red for a user decision.
-- Steps 1–3: read and follow [brainstorm](../agentic-loop-t3-brainstorm/SKILL.md) then [planning](../agentic-loop-t3-plan-make/SKILL.md) in this parent. Respect user decisions before execution.
-- Steps 4–4.5: [implementation](../agentic-loop-t3-plan-exec/SKILL.md). Start here for from-plan and eval. Eval uses a disposable project, no publishing, no user interaction and stops at a verified handoff or a blocker.
-- Steps 5–8: [review](../agentic-loop-t3-review/SKILL.md). For review-only verify first, then stop after review unless asked to continue.
-- Steps 9–10: [docs and handoff](../agentic-loop-t3-docs-pr/SKILL.md). Confirm before this phase unless explicitly requested. For pr-only confirm earlier reviews or an explicit user waiver. Never bypass the verify gate.
+- Steps 1–3: read and follow [brainstorm](../{{entry}}-brainstorm/SKILL.md) then [planning](../{{entry}}-plan-make/SKILL.md) in this parent. Respect user decisions before execution.
+- Steps 4–4.5: [implementation](../{{entry}}-plan-exec/SKILL.md). Start here for from-plan and eval. Eval uses a disposable project, no publishing, no user interaction and stops at a verified handoff or a blocker.
+- Steps 5–8: [review](../{{entry}}-review/SKILL.md). For review-only verify first, then stop after review unless asked to continue.
+- Steps 9–10: [docs and handoff](../{{entry}}-docs-pr/SKILL.md). Confirm before this phase unless explicitly requested. For pr-only confirm earlier reviews or an explicit user waiver. Never bypass the verify gate.
 
 ## agentic-loop-brainstorm
 

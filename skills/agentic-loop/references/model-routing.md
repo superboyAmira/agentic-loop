@@ -111,3 +111,21 @@ These IDs are exact catalog requirements. Confirm provider entitlements before d
   }
 }
 ```
+
+## Cursor routing
+
+The Cursor installer uses the same Agent map with the native Task model IDs
+from the previous Cursor package. The parent is selected in the picker.
+Check availability before dispatch and stop if a required ID is missing.
+These are standard-account settings. There is no WB route for Cursor.
+
+```json
+{
+  "planner": "claude-opus-5",
+  "plan-reviewer": "claude-opus-5[effort=medium,context=300k]",
+  "executor": "cursor-grok-4.6-xhigh",
+  "reviewer": "cursor-grok-4.6-xhigh",
+  "external-reviewer": "gemini-3.8-flash-high",
+  "cheap": "cursor-grok-4.6-xhigh"
+}
+```

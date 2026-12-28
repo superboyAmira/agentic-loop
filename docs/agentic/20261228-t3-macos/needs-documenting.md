@@ -1,4 +1,4 @@
-# Operator documentation in the [T3 guide](../../t3-macos.md)
+# Operator documentation in the [T3 guide](../../../t3code/README.md)
 
 - [x] Lead with the corporate Mac acceptance procedure. Verify AGC before the first Codex turn, confirm all six skills in T3, run `$agentic-loop-t3 full --company wb`, and verify delegation, repair, independent review and resume.
 - [x] Document the standard setup without AGC for unrestricted machines separately. Mark its coverage on the corporate Mac as offline only. Include dependencies and supported macOS architectures.

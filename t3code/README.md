@@ -2,10 +2,10 @@
 
 ## Corporate Mac
 
-From the repository, run one command before starting a new T3 parent thread.
+From the repository root, run one command before starting a new T3 parent thread.
 
 ```bash
-./install-t3.sh --company wb
+./t3code/install.sh --company wb
 ```
 
 The installer checks dependencies first. If any are missing, follow the printed instructions and repeat the same command. It checks AGC, the proxy, all six skills and the provider catalogs, then sends synthetic text and tool requests to both WB workers. Wait for `"ready": true`. If T3 has cached a previous configuration, restart the app or refresh the affected provider. Use a **fresh** Codex thread with high reasoning and the default service tier. Select the parent in the [WB routing map](../skills/agentic-loop/references/model-routing.wb.md#t3-routing).
@@ -27,7 +27,7 @@ $agentic-loop-t3 full --company wb
 
 ## Standard Mac
 
-On an unrestricted Mac, run `./install-t3.sh`. Complete native T3 sign-in for Codex and Antigravity, then connect OpenRouter through OpenCode. Refresh the providers and repeat the install if prompted. Installation verifies the local catalogs without sending prompts. Use `$agentic-loop-t3 full` in a fresh T3 thread. This path does not install or check AGC, configure a proxy, or require WB credentials. It preserves existing endpoint overrides.
+On an unrestricted Mac, run `./t3code/install.sh`. Complete native T3 sign-in for Codex and Antigravity, then connect OpenRouter through OpenCode. Refresh the providers and repeat the install if prompted. Installation verifies the local catalogs without sending prompts. Use `$agentic-loop-t3 full` in a fresh T3 thread. This path does not install or check AGC, configure a proxy, or require WB credentials. It preserves existing endpoint overrides.
 
 The [standard routing map](../skills/agentic-loop/references/model-routing.md#t3-routing) lists required catalog IDs and reasoning options. This profile was tested **offline only** on the corporate Mac. Account entitlements, actual model identifiers and tool support require confirmation on an unrestricted machine. An unavailable ID or option blocks that route. There is no automatic substitution. Standard smoke via the installer is intentionally unsupported.
 
@@ -83,7 +83,7 @@ Run the same installer to upgrade or recheck. Missing software stops installatio
 
 Updates replace the fixed runtime after staging. A failed file or settings update restores the previous copy. The first upgrade from the original installer replaces its `current` symlink with a directory and leaves the old snapshots in `releases/` as an inactive backup. Later updates create no release history. The runtime marker tracks installed profiles, integrity and provider changes for safe removal. Finish active jobs before changing routing revisions.
 
-Use `./install-t3.sh --uninstall --company wb` to remove owned WB settings and files, or `./install-t3.sh --uninstall` for standard. Shared skills remain while a profile is installed. Adopted providers, existing proxies, credentials, shared packages, project data and analytics remain. The standalone `install.sh` and `sync-from-local.sh` handle the Claude copy separately. Never import a generated T3 release through legacy sync.
+Use `./t3code/install.sh --uninstall --company wb` to remove owned WB settings and files, or `./t3code/install.sh --uninstall` for standard. Shared skills remain while a profile is installed. Adopted providers, existing proxies, credentials, shared packages, project data and analytics remain. The standalone `install.sh` and `sync-from-local.sh` handle the Claude copy separately. Never import a generated T3 release through legacy sync.
 
 For an explicit WB evaluation of a previously recorded test case, use the installed runtime.
 
@@ -96,4 +96,4 @@ The runner registers a disposable T3 project and retains the checkout on timeout
 
 ## Corporate acceptance
 
-Use a disposable repository with an agreed verification command. Run the installer twice and check both automatic worker test results. In a fresh thread confirm discovery, bootstrap, both plan reviews and a scoped implementation. Introduce a controlled failing case and verify the gate blocks reviews until repaired. Pause after step 4.5. Resume in fresh context, confirm accepted jobs are retained, invalidate the fingerprint with a temporary edit, then restore and run the gate. Verify the five internal reviews, smells, independent read-only review, critical checks, local documentation draft and human handoff. Keep publication disabled. See the [implementation record](plans/20261228-t3-macos.md).
+Use a disposable repository with an agreed verification command. Run the installer twice and check both automatic worker test results. In a fresh thread confirm discovery, bootstrap, both plan reviews and a scoped implementation. Introduce a controlled failing case and verify the gate blocks reviews until repaired. Pause after step 4.5. Resume in fresh context, confirm accepted jobs are retained, invalidate the fingerprint with a temporary edit, then restore and run the gate. Verify the five internal reviews, smells, independent read-only review, critical checks, local documentation draft and human handoff. Keep publication disabled. See the [implementation record](../docs/plans/20261228-t3-macos.md).

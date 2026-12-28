@@ -37,8 +37,8 @@ if [[ -d "$ROOT/tests" ]]; then
   fi
 fi
 
-if command -v node >/dev/null 2>&1 && [[ -f "$ROOT/bin/loop-hud.mjs" ]]; then
-  if ! node --check "$ROOT/bin/loop-hud.mjs"; then
+if command -v node >/dev/null 2>&1 && [[ -f "$ROOT/claude/bin/loop-hud.mjs" ]]; then
+  if ! node --check "$ROOT/claude/bin/loop-hud.mjs"; then
     echo "! bin/loop-hud.mjs syntax check failed." >&2
     exit 1
   fi
@@ -62,7 +62,7 @@ LOG_RANGE=""
 if git rev-parse -q --verify "v$CUR" >/dev/null 2>&1; then
   LOG_RANGE="v$CUR..HEAD"
 fi
-CHANGES="$(git log --oneline --no-merges ${LOG_RANGE:+"$LOG_RANGE"} -- skills agents hooks bin evals install.sh 2>/dev/null || true)"
+CHANGES="$(git log --oneline --no-merges ${LOG_RANGE:+"$LOG_RANGE"} -- skills agents hooks bin evals templates claude t3code cursor install.sh install-t3.sh 2>/dev/null || true)"
 [[ -z "$CHANGES" ]] && CHANGES="(no tracked commits since last release)"
 
 TMP="$(mktemp)"

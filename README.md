@@ -1,7 +1,7 @@
 # Agentic Loop
 
 Agentic Loop takes a coding task from planning through implementation, automated
-checks, independent review and human handoff. Claude Code and T3 Code share the
+checks, independent review and human handoff. Claude Code, T3 Code and Cursor share the
 same six skills, twelve agent briefs and verification rules.
 
 ```text
@@ -21,10 +21,14 @@ Choose one installer for your client and profile.
 
 | Client | Profile | Install | Start a new run |
 |---|---|---|---|
-| Claude Code | Standard | `./install.sh` | `/agentic-loop full` |
-| Claude Code | WB | `./install.sh --company wb` | `/agentic-loop full` |
-| T3 Code on macOS | Standard | `./install-t3.sh` | `$agentic-loop-t3 full` |
-| T3 Code on macOS | WB | `./install-t3.sh --company wb` | `$agentic-loop-t3 full --company wb` |
+| Claude Code | Standard | `./claude/install.sh` | `/agentic-loop full` |
+| Claude Code | WB | `./claude/install.sh --company wb` | `/agentic-loop full` |
+| T3 Code on macOS | Standard | `./t3code/install.sh` | `$agentic-loop-t3 full` |
+| T3 Code on macOS | WB | `./t3code/install.sh --company wb` | `$agentic-loop-t3 full --company wb` |
+| Cursor | Standard | `./cursor/install.sh` | `/cursor-agentic-loop full` |
+
+The original `./install.sh` and `./install-t3.sh` commands still forward to the
+Claude Code and T3 Code installers respectively.
 
 ### T3 Code on macOS
 
@@ -35,7 +39,16 @@ a fresh thread. Resume with `$agentic-loop-t3 resume --company wb`. The T3
 installer keeps the standalone Claude Code installation intact.
 
 Standard routing has offline test coverage only on the corporate Mac.
-See the [T3 installation and recovery guide](docs/t3-macos.md).
+See the [T3 installation and recovery guide](t3code/README.md).
+
+### Cursor
+
+Install from the repository root, then reload the Cursor window. Existing
+commands keep their `/cursor-agentic-loop` prefix. The installer renders the
+current six skills and twelve custom agents from shared sources. See the
+[Cursor guide](cursor/README.md) for migration and telemetry. Use this adapter
+only where native Cursor inference is permitted. For WB use T3 Code with the
+corporate profile.
 
 ### Claude Code
 
@@ -51,10 +64,10 @@ telemetry and removal.
 
 | From | To |
 |------|----|
-| `skills/agentic-loop*` | `~/.claude/skills/` |
+| `claude/skills/agentic-loop*` and shared references | `~/.claude/skills/` |
 | `agents/agentic-loop-*.md` | `~/.claude/agents/` |
-| `hooks/*` | `~/.claude/agentic-loop/hooks/` |
-| `bin/*` | `~/.claude/agentic-loop/bin/` |
+| `claude/hooks/` and shared reporting scripts | `~/.claude/agentic-loop/hooks/` |
+| Shared runtime and `claude/bin/` | `~/.claude/agentic-loop/bin/` |
 
 and merges 5 hook entries (`SessionStart`, `Stop`, `SubagentStop`, `PreCompact`,
 `SessionEnd`) into `~/.claude/settings.json` (idempotent, existing hooks preserved,
@@ -63,7 +76,7 @@ timestamped backup written). Scripts need `python3` (3.8+) and `git`.
 Restart Claude Code so it picks up the new skills.
 
 Settings snippets for running the loop without permission prompts live in
-[`examples/`](examples/) — merge them into `~/.claude/settings.json` manually;
+[`claude/examples/`](claude/examples/) — merge them into `~/.claude/settings.json` manually;
 `install.sh` only wires hooks, permissions are user-specific.
 
 ## Claude Code commands
@@ -84,7 +97,7 @@ Settings snippets for running the loop without permission prompts live in
 | `/agentic-loop-docs-pr` | step 9 standalone |
 
 Claude Code delegates work through the `Agent` tool. T3 Code delegates through
-its provider instances. Both orchestrators enforce the verification gate and
+its provider instances. Cursor runs custom Task agents. All three clients enforce the verification gate and
 retry limits, save checkpoints and report progress after each step.
 
 ## What keeps the loop honest
@@ -169,6 +182,8 @@ Skills, agent prompts and this README refer to **roles** - `planner`, `plan-revi
 - T3 Code reads the **T3 routing** section of the selected map, checks provider
   capabilities and pins the chosen routes through resume. Its WB routes are
   independent of the time of day.
+- Cursor uses the **Cursor routing** section of the standard map for its picker
+  and Task agents. Missing models block dispatch.
 
 | Agent | Role | Job |
 |-------|------|-----|
@@ -188,7 +203,7 @@ Skills, agent prompts and this README refer to **roles** - `planner`, `plan-revi
 ## Telemetry
 
 T3 Code records delegated jobs and reported token counts. See the
-[T3 reporting instructions](docs/t3-macos.md#diagnostics-upgrades-and-recovery).
+[T3 reporting instructions](t3code/README.md#diagnostics-upgrades-and-recovery).
 
 ### Claude Code telemetry
 
@@ -253,53 +268,24 @@ python3 bin/check-models.py --fix
 ```
 
 `sync-from-local.sh` never pushes unless you pass `--push`. `release.sh` never pushes
-unless you pass `--push`, and refuses to release with model-routing drift. Neither force-pushes
-or touches anything outside `skills/`, `agents/`, `hooks/`, `bin/`, `VERSION`, `CHANGELOG.md`.
+unless you pass `--push`, and refuses to release with model-routing drift. Neither force-pushes.
 
-Client machines use `install.sh` or `install-t3.sh`. The sync script only imports the standalone Claude Code installation.
+Only the standalone Claude Code installation supports reverse sync. Edit shared sources and reinstall for Cursor and T3 Code.
 
 ## Layout
 
-```
+```text
 agentic-loop/
-├── install.sh              # client: repo -> ~/.claude
-├── install-t3.sh           # client: T3 Code on macOS
-├── docs/t3-macos.md        # T3 setup, profiles and recovery
-├── templates/t3/           # T3 execution contract and phase instructions
-├── sync-from-local.sh      # maintainer: ~/.claude -> repo
-├── release.sh              # maintainer: version + changelog + tag
-├── VERSION
-├── CHANGELOG.md
-├── README.md
-├── LICENSE
-├── skills/
-│   ├── agentic-loop/SKILL.md + analytics/ + references/{model-routing,model-routing.wb,limits,verify-gate,
-│   │                          loop-state,context-discipline,stage-report,session-docs,step-minus-one,telemetry-hooks}.md
-│   ├── agentic-loop-brainstorm/SKILL.md
-│   ├── agentic-loop-plan-make/SKILL.md + references/plan-template.md
-│   ├── agentic-loop-plan-exec/SKILL.md + references/task-prompt.md
-│   ├── agentic-loop-review/SKILL.md + references/{reviewers,fixer}.md
-│   └── agentic-loop-docs-pr/SKILL.md
-├── agents/agentic-loop-*.md          (12 subagents)
-├── bin/
-│   ├── t3-install.py, t3_*.py        (T3 installation, routing and dispatch)
-│   ├── verify-gate.py                (deterministic build/lint/test gate)
-│   ├── loop-state.py                 (checkpoint, caps, resume)
-│   ├── check-models.py               (role map -> agent frontmatter, drift check, live MSK resolve)
-│   ├── eval.py                       (record / run / report / compare)
-│   ├── loop-hud.mjs                  (optional Node.js statusline renderer for claude-hud --extra-cmd)
-│   └── _common.py
-├── tests/
-│   ├── test_pipeline.py              (pipeline regression suite)
-│   └── test_t3.py                    (offline T3 fixtures)
-├── evals/README.md                   (eval harness guide; cases live in ~/.claude, not here)
-└── hooks/
-    ├── telemetry-collect.sh / .py    (hook entrypoint)
-    ├── telemetry-report.py           (mark / report / findings / yield / summary / record-loop / analytics / status)
-    ├── _analytics.py                 (strictly anonymized cross-project loop analytics)
-    ├── merge-hooks.py                (settings.json wiring, --uninstall)
-    ├── _ledger.py                    (shared ledger-path logic)
-    └── hooks.template.json
+├── claude/      Native skills, installer, reverse sync, HUD, hooks and settings examples
+├── t3code/      macOS installer, provider checks, dispatch, job reports and guide
+├── cursor/      Installer, Task dispatch instructions, hook collector and reports
+├── agents/      Twelve shared agent briefs
+├── skills/      Shared routing, limits, session docs, plan template and analytics
+├── templates/   Common phase instructions for generated T3 and Cursor skills
+├── bin/         State, verification, model checks, skill rendering and evaluation
+├── hooks/       Shared ledger, reporting commands and analytics
+├── tests/       Offline regression suites for all three clients
+└── release.sh   Version, changelog and tags
 ```
 
 ## Credit

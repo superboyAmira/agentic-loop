@@ -1,0 +1,49 @@
+# Agentic Loop for Cursor
+
+From the repository root, run `./cursor/install.sh` with Bash and Python 3.8+
+available. Reload the Cursor window. Use `/cursor-agentic-loop full` to start
+and `/cursor-agentic-loop resume` to resume. The six original command names
+remain available. The same entry accepts `from-plan PATH`, `review-only`,
+`pr-only` and `eval PATH`.
+
+This client uses the standard Cursor model picker and native Task agents.
+Check the [Cursor role map](../skills/agentic-loop/references/model-routing.md#cursor-routing)
+against your account. The IDs came from the prior Cursor installation. The
+installer does not query providers, authenticate, or supply an AI Gateway
+connection. On a corporate Mac requiring the gateway, use
+[the WB profile in T3 Code](../t3code/README.md) for live work.
+
+## Updating an existing installation
+
+The installer renders six skills from [shared phases](../templates/phases.md)
+and twelve custom agents from [shared briefs](../agents/). It checks for local
+differences before writing. Back up edited skills and agents first. Use
+`./cursor/install.sh --force` to replace the previous pack after reviewing
+those changes. Unrelated agents and hook commands are preserved.
+
+- `--no-hooks` leaves the existing hook configuration untouched.
+- `--uninstall` removes unchanged generated files and the pack's registrations.
+  It leaves telemetry and analytics in place.
+- `CURSOR_HOME` defaults to `~/.cursor`. `CURSOR_SKILLS_DIR` and
+  `CURSOR_AGENTS_DIR` override the corresponding subdirectories. Use the same
+  paths on updates and removal.
+
+## Telemetry and verification
+
+The hook collector records usage, tool outcomes, subagent activity, edited
+paths and compaction events. It omits prompts, diffs and tool output. The
+reporter counts a generation only once. Run from the workspace root.
+
+```bash
+L="${CURSOR_HOME:-$HOME/.cursor}/agentic-loop/runtime"
+python3 "$L/hooks/telemetry-report.py" status
+python3 "$L/hooks/telemetry-report.py" summary --json
+python3 "$L/bin/loop-state.py" show
+python3 "$L/bin/verify-gate.py" check
+```
+
+The ledger lives in `.llm/telemetry/cursor/` after initialization. Before
+initialization the collector uses the user-level project directory under
+`~/.cursor/agentic-loop/telemetry/`. Set `CURSOR_LOOP_TELEMETRY_DIR` to override
+both locations. Old ledgers are left in place. Keep `.llm/telemetry/`,
+`.llm/verify/` and `.llm/loop-state*.json` out of version control.

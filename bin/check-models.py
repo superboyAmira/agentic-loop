@@ -355,6 +355,7 @@ def sync_agents_for_window(root: Path, roles_active: dict, efforts: dict, agents
 
 def scan_mentions(root: Path) -> list[str]:
     files = sorted((root / "skills").glob("agentic-loop*/**/*.md"))
+    files += sorted((root / "claude/skills").glob("agentic-loop*/**/*.md"))
     files += sorted((root / "agents").glob("agentic-loop-*.md"))
     if (root / "README.md").exists():
         files.append(root / "README.md")
@@ -384,12 +385,21 @@ def validate_profile_file(root: Path, rpath: Path, window: str) -> list[str]:
     problems = []
     roles, roles_meta, efforts, agents, aliases = parse_routing_file(rpath, window)
     rel = rpath.relative_to(root)
-    if (root / "bin/t3_routing.py").is_file() and rpath.name in ("model-routing.md", "model-routing.wb.md"):
+    if (root / "t3code/bin/t3_routing.py").is_file() and rpath.name in ("model-routing.md", "model-routing.wb.md"):
         try:
+            sys.path.insert(0, str(root / "t3code/bin"))
             import t3_routing
             t3_routing.profile("wb" if ".wb." in rpath.name else "default", root)
         except (ValueError, KeyError, TypeError, OSError) as exc:
             problems.append(f"{rel}: invalid T3 routing: {exc}")
+    if (root / "cursor/bin/install.py").exists() and rpath.name == "model-routing.md":
+        try:
+            cursor = json.loads("\n".join(fenced_block(rpath.read_text(), "## Cursor routing")))
+            if (not isinstance(cursor, dict) or set(cursor) != set(roles) or
+                    not all(isinstance(v, str) and v.strip() for v in cursor.values())):
+                problems.append(f"{rel}: incomplete Cursor role map")
+        except ValueError:
+            problems.append(f"{rel}: invalid Cursor routing JSON")
     if not roles or not agents:
         problems.append(f"{rel}: could not parse '## Role map' / '## Agent map' blocks")
         return problems
