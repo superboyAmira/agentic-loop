@@ -261,16 +261,58 @@ class Home(unittest.TestCase):
         self.assertIsNone(events["children"][0]["inputTokens"])
         write(self.project / ".llm/verify.json", {"steps": [{"name": "test", "cmd": "test -f ok"}]})
         self.command("verify-gate", "run", success=False)
-        self.state("step", "7", "in_progress")
+        self.state("step", "7", "in_progress", success=False)
         self.state("t3-dispatch", "review", "external-review", success=False)
         (self.project / "ok").touch()
         self.command("verify-gate", "run")
+        self.state("step", "7", "in_progress")
         review = json.loads(self.state("t3-dispatch", "review", "external-review"))
         self.assertEqual(review["access"], "read-only")
         (self.project / "ok").write_text("changed")
         self.state("t3-dispatch", "stale", "external-review", success=False)
         self.state("t3-record", "review", "done", "--task-id", "review-id", "--provider", "other", success=False)
         self.assertEqual(json.loads(self.state("show", "--json"))["status"], "blocked")
+
+        self.state("start", "7", success=False)
+        self.state("done", success=False)
+        self.state("t3-reconcile", "review", "--discard", "--reason", "discarded", success=False)
+        self.state("t3-reconcile", "review", "--discard", "--reason", "discarded", *self.parent)
+        self.state("start", "7", success=False)  # reconciliation does not refresh a stale gate
+        self.command("verify-gate", "run")
+        self.state("start", "7")
+
+    def test_parent_resolves_failed_job_and_budget(self):
+        self.init()
+        self.state("start", "4")
+        self.state("t3-dispatch", "first", "implementer")
+        self.state("t3-record", "first", "done", "--task-id", "1", "--tools", "200", success=False)
+        self.state("t3-record", "first", "partial", "--task-id", "1", "--tools", "200")
+        self.state("t3-dispatch", "second", "implementer")
+        self.state("t3-record", "second", "failed")
+        write(self.project / ".llm/verify.json", {"steps": [{"name": "test", "cmd": "true"}]})
+        self.command("verify-gate", "run")
+        self.state("done", success=False)
+        self.state("finish", "4", "--note", "unchecked", success=False)
+        self.state("t3-reconcile", "first", "--replacement", "second", "--reason", "fails", success=False)
+        self.state("t3-dispatch", "third", "implementer")
+        self.state("t3-record", "third", "done", "--task-id", "3", "--tools", "12", "--first-edit", "5")
+        self.state("t3-reconcile", "first", "--replacement", "third", "--reason", "validated")
+        self.state("done", success=False)
+        self.state("t3-reconcile", "second", "--discard", "--reason", "duplicate attempt")
+        self.state("finish", "4", "--note", "validated replacement")
+        self.state("done")
+        self.assertTrue((self.project / ".llm/telemetry/t3/events.jsonl").is_file())
+        self.assertFalse((self.project / ".llm/telemetry/events.jsonl").exists())
+
+    def test_claude_cannot_overwrite_t3_run(self):
+        self.init()
+        for script, args in (("loop-state", ["step", "4", "in_progress"]),
+                             ("loop-state", ["init", "--session", "new", "--force"]),
+                             ("verify-gate", ["init"])):
+            proc = subprocess.run([sys.executable, str(BIN / (script + ".py")), *args],
+                                  cwd=self.project, capture_output=True)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn(b"original client", proc.stderr)
 
     def test_cancelled_job_and_drift(self):
         self.init()

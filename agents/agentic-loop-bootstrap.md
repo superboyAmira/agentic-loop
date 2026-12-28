@@ -9,6 +9,8 @@ model: claude-haiku-5-5
 effort: low
 ---
 
+After 3 identical results for the same action or short cycle, change approach. At 5 stop and report partial. Check for new evidence after 30 tools without edits, reassess at 100 and return partial at 200. Include remaining work and observed tool counts when available. A partial review is never a clean verdict.
+
 Run **Step -1 (Project markup bootstrap)** in an isolated context. Do not ask questions; do not commit.
 
 Tool discipline: use `Glob` for file discovery and `Grep` for content search; `Read` for file contents. Use `Bash` only for execution (`mkdir`, `git`, `python3`, builds) — never `cat`, `find`, `ls -R`, or shell `grep` to inspect the project.

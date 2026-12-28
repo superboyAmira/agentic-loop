@@ -23,9 +23,9 @@ description: >-
 1. [references/model-routing.md](references/model-routing.md) — role -> model resolution
 2. [references/limits.md](references/limits.md) — caps, termination conditions, escalation
 3. [references/context-discipline.md](references/context-discipline.md) — orchestrator vs subagent boundaries
-4. [references/stage-report.md](references/stage-report.md) — Stage report (mandatory after every step) + post-loop analytics
 
 **On-demand (read when entering those steps/states):**
+- [references/stage-report.md](references/stage-report.md) — reporting details and post-loop analytics
 - [references/verify-gate.md](references/verify-gate.md) — when running/repairing the gate (Steps 0, 4, 4.5, 5–9)
 - [references/loop-state.md](references/loop-state.md) — when resuming an existing `.llm/loop-state.json`
 - [references/session-docs.md](references/session-docs.md) — when writing `docs/agentic/<session>/` (Steps 1–2, 4, 9)
@@ -36,8 +36,8 @@ description: >-
 L=~/.claude/agentic-loop
 python3 $L/bin/loop-state.py show                      # current checkpoint + next step
 python3 $L/bin/verify-gate.py check --label 4.5        # fast fingerprint check (or `run --label 4.5`)
-python3 $L/hooks/telemetry-report.py mark "Step N · Name"
-python3 $L/hooks/telemetry-report.py report --step N --name "Name"
+python3 $L/bin/loop-state.py start N
+python3 $L/bin/loop-state.py finish N --note "decision and next action"
 ```
 
 ## Steps & roles
@@ -55,7 +55,7 @@ You are the **orchestrator**. Steps `0–2` run in the parent session; all heavy
 | 4.5 | Verify gate | `verify-gate.py check --label 4.5` (else `run`) + `agentic-loop-fixer` on red | gate (`executor` on red) |
 | 5–8 | Reviews | `agentic-loop-review` skill (`git diff --stat` in parent; pinned reviewers + fixer) | `reviewer` + `external-reviewer` |
 | 9 | Docs & PR | `agentic-loop-docs-pr` skill: `Agent` -> `agentic-loop-docs`, gate `check`, push & PR | `cheap` |
-| 10 | Human Review | Handoff + `loop-state.py done` + `telemetry-report.py record-loop` | — |
+| 10 | Human Review | Handoff + `loop-state.py done` | — |
 
 **Entry arguments** (`/agentic-loop <arg>`):
 - `full` (default): `-1 -> 10` with user gates
@@ -67,15 +67,16 @@ You are the **orchestrator**. Steps `0–2` run in the parent session; all heavy
 
 ## Every step protocol
 
-1. `loop-state.py step N in_progress` (once `.llm/loop-state.json` exists; skipped on Step -1 and pre-`init` Step 0) and `telemetry-report.py mark "Step N · Name"`.
-2. Execute the step. Before any capped attempt: `loop-state.py bump <counter> --scope <x>` (`exit 3` -> escalate per [limits.md](references/limits.md), never retry silently).
-3. Pausing mid-step for user input: `loop-state.py await "<question>"` + Stage report (`status: in progress`).
-4. Step finished: `loop-state.py step N done` -> `telemetry-report.py report --step N --name "Name"` -> fill judgement fields -> print **Stage report** in chat and append to `docs/agentic/<session>/telemetry.md` (once `<session>` exists).
-5. If Stage report `context:` exceeds `context_warn_tokens` (or at Step 3 / Step 4.5 cut points when elevated), recommend `/compact` or a fresh session with `/agentic-loop resume`.
-
-**End of loop** (Step 10, `eval` completion, or user stopping after an earlier phase):
-1. Print `telemetry-report.py summary` and append to `docs/agentic/<session>/telemetry.md`.
-2. Record anonymized skill analytics: `python3 $L/hooks/telemetry-report.py record-loop` (use `--status stopped` on early user stop; `loop-state.py done` / `block` already record automatically, deduplicated by `run_id`).
+1. Follow [limits and progress](references/limits.md). Once initialized, run
+   `loop-state.py start N`, then delegate bounded work. Use `bump` before capped actions.
+2. Judge the evidence. Inspect disputed lines, confirm scope and tests, settle
+   conflicting recommendations and keep user decisions explicit. When waiting
+   for the user run `loop-state.py await "question"`.
+3. Run `loop-state.py finish N --note "decision, evidence and next action"`.
+   Show its compact line and any risks. See [stage reports](references/stage-report.md).
+   Before compaction run `checkpoint`. On resume compare it with `show --json`.
+4. At handoff run `done` after verification. Use `telemetry-report.py record-loop --status stopped`
+   for an early user stop. Never publish without authorization.
 
 ## Step 0 — Index, state, model gate, baseline
 
@@ -83,10 +84,10 @@ You are the **orchestrator**. Steps `0–2` run in the parent session; all heavy
 2. **Parent model gate (steps 0–2):** follow the *Step 0 parent gate* rule in the active profile's `~/.claude/skills/agentic-loop/references/model-routing.md` (static profile: just check the parent model; dynamic profile: it prescribes `check-models.py --resolve --sync`). Skip on `skip model gate`, `from-plan`, `review-only`, `pr-only`, `resume` past step 2, `eval`. Before Steps 3 & 7 the profile's runtime rules apply too: pass `model:` to `Agent` only when the profile yields a non-null override.
 3. Read `.llm/manifest.json` -> `CLAUDE.md` -> `AGENTS.md` -> `README.md` (note stack, packages, business docs).
 4. **Git & `.gitignore`:** run `git status -sb` + `git log --oneline -5`. Ensure `.gitignore` lists `.llm/telemetry/`, `.llm/verify/`, `.llm/loop-state.json`, `.llm/loop-state.*.json` (never `.llm/` as a whole; `.llm/manifest.json` and `.llm/verify.json` stay git-trackable).
-5. **Init state (before baseline gate):** `loop-state.py init --session <yyyymmdd-slug> --entry <mode>` and `loop-state.py step 0 in_progress` (if Step -1 ran, also mark `loop-state.py step -1 done`).
+5. **Init state (before baseline gate):** `loop-state.py init --session <yyyymmdd-slug> --entry <mode> --goal "short requirements"` and `loop-state.py start 0` (if Step -1 ran, also mark `loop-state.py step -1 done`).
 6. **Verify config:** if `.llm/verify.json` is missing, run `verify-gate.py init`, cross-check with `CLAUDE.md` / `Makefile` / CI, and confirm steps with user.
 7. **Baseline:** `verify-gate.py run --label 0` (records `verify@0` into `.llm/loop-state.json`). Red -> ask user: fix first / narrow gate / stop.
-8. Print 5–10 line index summary -> `loop-state.py step 0 done` -> Stage report -> proceed.
+8. Print compact index summary -> `loop-state.py finish 0 --note "baseline decision"` -> proceed.
 
 ## User gates (must ask)
 

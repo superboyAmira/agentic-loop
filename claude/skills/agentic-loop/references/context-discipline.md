@@ -1,6 +1,8 @@
 # Context discipline
 
-From Step 3 onward (and at Step -1), the parent session is a **thin state dispatcher** (`loop-state.py`, `verify-gate.py`, `telemetry-report.py`, user gates). All repo scanning, coding, diff review, gate repair, and docs updates run in isolated `agentic-loop-*` subagents.
+The parent judges the evidence and decides scope, retries, risk and handoff.
+Delegate broad searches and edits. Inspect targeted source lines, tests and changed
+hunks when needed to resolve contradictions. Keep decisions in the stage note.
 
 | Step | Parent orchestrator (parent context) | Subagent (isolated context) | Max return |
 |------|--------------------------------------|-----------------------------|------------|
@@ -9,9 +11,9 @@ From Step 3 onward (and at Step -1), the parent session is a **thin state dispat
 | **3** | Passes paths (`PLAN_FILE_PATH`, `SESSION_DIR`, `.llm/verify.json`) to two `agentic-loop-plan-review` agents in one message (`LENS: completeness` / `LENS: scope`); merges findings + verdict | Reads plan & session docs, checks quality from its lens | `<= 15 lines` + `VERDICT` per lens |
 | **4** | `Grep` + bounded `Read` of the next batch (one `[ ]` task, or a whole `Parallel group`); spawns 1–3 `agentic-loop-implementer` in one message; runs one gate per batch; 1 Stage report at Step 4 end | Implements one task + tests, marks `[x]`, logs `[decision]`/`[deviation]` in `progress.md` (group members return those lines instead) | `<= 15 lines` |
 | **4.5** | `verify-gate.py check --label 4.5` (else `run`); on red passes failed step names + `failed_hints` + `.llm/verify/last.json` path to `agentic-loop-fixer` | Opens `last.json` & `.log` directly, fixes cause | `<= 15 lines` |
-| **5–8** | `git diff --stat` + `git status --short` only; fans out pinned reviewers with refs/paths; passes 1-line findings to `agentic-loop-fixer`; runs gate & yield | Reviewers run `git diff` + `git ls-files --others --exclude-standard` themselves; fixer edits files | `<= 15 lines` / reviewer |
+| **5–8** | `git diff --stat` + `git status --short` plus disputed hunks; fans out pinned reviewers with refs/paths; passes 1-line findings to `agentic-loop-fixer`; runs gate & yield | Reviewers run `git diff` + `git ls-files --others --exclude-standard` themselves; fixer edits files | `<= 15 lines` / reviewer |
 | **9** | Spawns `agentic-loop-docs` with paths/summaries; runs `verify-gate.py check --label 9`; confirms push; `gh pr create --body-file .llm/verify/pr-body.md` | Reads diff & session docs, updates docs/manifest, moves plan, writes `.llm/verify/pr-body.md` | `<= 15 lines` |
-| **10** | Prints PR URL + decisions, `summary`, `loop-state.py done`, `record-loop` | None | — |
+| **10** | Prints PR URL + decisions, `loop-state.py done` | None | — |
 
 ## Hard prohibitions in parent session
 

@@ -62,7 +62,16 @@ For a new run, no company flag selects standard. Append `--company wb` explicitl
 $agentic-loop-t3 resume --company wb
 ```
 
-The parent launches fresh children with a bounded brief and records T3 job IDs. Check pending jobs against T3 before retrying. After a 429, honor Retry-After and the retry cap. Only the parent accepts verified changes and updates the plan. A red or stale gate blocks reviews, documentation and final completion. Re-run verification after repairs. Never edit `.llm/loop-state.json` manually. Publication requires separate permission.
+The parent launches fresh children with a bounded brief and records T3 job IDs. Check pending jobs against T3 before retrying. After a 429, honor Retry-After and the retry cap. Only the parent accepts verified changes and updates the plan.
+Failed, partial or cancelled work must be reconciled explicitly using `t3-reconcile`
+with a successful replacement job or a reason for discarding the attempt.
+A route mismatch blocks the run until the parent discards the output, checks for
+unwanted edits and revalidates the connection. A fresh gate is still required.
+The T3 ledger is under `.llm/telemetry/t3/`. Existing Claude ledgers remain intact.
+T3 has no common live tool hook for every provider. Children receive the progress
+rules in their briefs. When counts are reported, record them with `t3-record`.
+A child reporting 200 or more tool calls requires a partial handoff and parent review.
+ A red or stale gate blocks reviews, documentation and final completion. Re-run verification after repairs. Never edit `.llm/loop-state.json` manually. Publication requires separate permission.
 
 ### Effort and context
 

@@ -1,6 +1,7 @@
 """Shared helpers for the agentic-loop bin/ scripts (verify gate, loop state, evals)."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -150,6 +151,47 @@ def load_limits() -> dict:
     if not limits:
         sys.exit(f"no limits parsed from {path}")
     return limits
+
+
+@contextmanager
+def writer(root):
+    """Serialize state and gate writers across all installed clients."""
+    folder = llm_dir(root) / "verify"
+    folder.mkdir(parents=True, exist_ok=True)
+    if not (folder / ".gitignore").exists():
+        (folder / ".gitignore").write_text("*\n")
+    with (folder / ".workflow.lock").open("a") as lock:
+        if os.name == "posix":
+            import fcntl
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                sys.exit("another loop writer is active, retry after it finishes")
+        yield
+
+
+def client():
+    if (HERE.parent / ".cursor-runtime").is_file():
+        return "cursor"
+    if (HERE.parent / ".t3-release").is_file():
+        return "t3"
+    return "claude"
+
+
+def check_owner(state):
+    owner = state.get("client") or ("t3" if "t3" in state else "cursor" if "cursor" in state else "claude")
+    if owner != client():
+        sys.exit("checkpoint belongs to " + owner + ", use its original client")
+
+
+def verification_key(root, cfg):
+    # .llm is excluded from the project fingerprint. Bind the actual rules and run separately.
+    state = read_json(llm_dir(root) / "loop-state.json", {})
+    check_owner(state)
+    return {"run_id": state.get("run_id"),
+            "client": client(),
+            "config": hashlib.sha256(json.dumps(cfg, sort_keys=True).encode()).hexdigest(),
+            "fingerprint": tree_fingerprint(root, cfg.get("fingerprint_exclude"))}
 
 
 def append_ledger_event(root: Path, event: dict) -> None:

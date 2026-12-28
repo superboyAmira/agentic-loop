@@ -1,0 +1,179 @@
+"""Offline acceptance of the parent workflow, telemetry and guardrails."""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "hooks"))
+import _watch
+
+
+class Workflow(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.home = Path(temp.name).resolve()
+        self.root = self.home / "repository"
+        self.root.mkdir()
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("CLAUDE_", "CURSOR_", "GIT_"))}
+        self.env.update(HOME=str(self.home), CLAUDE_LOOP_ANALYTICS_DIR=str(self.home / "metrics"))
+        self.call("git", "init", "-q")
+        self.llm = self.root / ".llm"
+        self.state("init", "--session", "audit", "--goal", "Goal")
+        self.cfg = self.llm / "verify.json"
+        self.rules("true")
+
+    def call(self, *args, good=True, payload=None):
+        r = subprocess.run(args, cwd=self.root, env=self.env, text=True, capture_output=True,
+                           input=json.dumps(payload) if payload else None)
+        self.assertEqual(r.returncode == 0, good, (args, r.stdout, r.stderr))
+        return r.stdout
+
+    def state(self, *args, **kw):
+        return self.call(sys.executable, ROOT / "bin/loop-state.py", *args, **kw)
+
+    def gate(self, *args, **kw):
+        return self.call(sys.executable, ROOT / "bin/verify-gate.py", *args, **kw)
+
+    def rules(self, *commands):
+        self.cfg.write_text(json.dumps({"steps": [{"name": "test" + str(i), "cmd": cmd}
+                                                  for i, cmd in enumerate(commands)]}))
+
+    def test_rule_changes_new_runs_and_in_flight_edits_invalidate_success(self):
+        self.gate("run")
+        self.rules("false")
+        self.gate("check", good=False)
+        self.cfg.unlink()
+        self.gate("check", good=False)
+        self.rules("true", "echo changed > code")
+        self.assertIn("changed during verification", self.gate("run", good=False))
+        self.gate("check", good=False)
+        self.rules("true")
+        self.gate("run")
+        self.state("done")
+        self.state("init", "--session", "next")
+        self.gate("check", good=False)
+        self.state("done", good=False)
+
+    def test_decision_checkpoint_index_and_repair_metrics(self):
+        plan = self.root / "docs/plans/tasks.md"
+        plan.parent.mkdir(parents=True)
+        plan.write_text("### Task 1: change\nFiles: app.py\n- [x] done\n### Task 2: next\n- [ ] test\n")
+        self.state("set", "--plan", "docs/plans/tasks.md")
+        self.state("start", "3")
+        self.state("finish", "3", "--note", "not approved", good=False)
+        self.state("gate", "plan-review", "pass")
+        self.state("finish", "3", "--note", "reviewed tradeoffs")
+        self.state("start", "4")
+        (self.root / "app.py").write_text("a = 1")
+        (self.root / "test_app.py").touch()
+        self.gate("run", "--tasks", "1")
+        self.state("finish", "4", "--note", "first batch complete")
+        self.state("start", "4.5")
+        self.state("finish", "4.5", "--note", "accepted")
+        point = json.loads((self.llm / "verify/checkpoint.json").read_text())
+        self.assertEqual(point["goal"], "Goal")
+        self.assertEqual(point["next_step"], "5")
+        self.assertEqual(point["decisions"]["3"], "reviewed tradeoffs")
+        self.assertEqual(len(point["pending_tasks"]), 1)
+        self.assertIn("accepted", (self.root / "docs/agentic/audit/progress.md").read_text())
+        self.state("start", "5")
+        self.state("start", "5")
+        first = json.loads(self.state("index", "--base", "HEAD"))
+        self.assertEqual(len(first["suggested_step_5"]), 5)
+        index = json.loads((self.root / first["index"]).read_text())
+        self.assertEqual(index["plan_tasks"]["1"], ["app.py"])
+        self.assertIn("test_app.py", index["related_test_candidates"])
+        (self.root / "app.py").write_text("a = 2")
+        self.state("index", "--base", "HEAD", good=False)
+        self.gate("run", "--repair")
+        again = json.loads(self.state("index", "--base", "HEAD", "--impact", "logic"))
+        self.assertEqual(again["suggested_step_5"], ["testing", "quality"])
+        self.assertEqual(json.loads((self.root / first["index"]).read_text())["since_previous"], ["app.py"])
+        self.state("finish", "5", "--note", " ", good=False)
+        self.state("finish", "5", "--note", "logic and tests inspected")
+        self.state("done")
+        rec = json.loads((self.home / "metrics/loops.jsonl").read_text())
+        self.assertEqual(rec["efficiency"]["verified_tasks"], 1)
+        self.assertEqual(rec["efficiency"]["comparable_repairs"], 1)
+        self.assertIsNone(rec["efficiency"]["tokens_per_verified_task"])
+        self.assertNotIn("app.py", str(rec))
+
+    def test_confirmed_findings_are_deduplicated(self):
+        t = [sys.executable, ROOT / "hooks/telemetry-report.py", "findings",
+             "--step", "5", "--reviewer", "testing", "--total", "2", "--accepted", "1"]
+        self.call(*t, "--rejected", "0", good=False)
+        self.call(*t, "--severe-accepted", "2", good=False)
+        self.call(*t, "--ids", "F1,F2", good=False)
+        for i in ("1", "2"):
+            self.call(*t, "--iteration", i, "--ids", "F1")
+        self.state("block", "need input")
+        self.state("done", good=False)
+        rec = json.loads((self.home / "metrics/loops.jsonl").read_text())
+        self.assertEqual(rec["review_yield"]["testing"]["unique_accepted"], 1)
+
+    def test_no_session_escape(self):
+        self.state("set", "--session", "../../other", good=False)
+        self.state("start", "1")
+        (self.root / "docs").symlink_to(self.home)
+        self.state("finish", "1", "--note", "summary", good=False)
+        self.assertFalse((self.home / "agentic/audit").exists())
+
+    def test_progress_sequences_and_limits(self):
+        for period in range(1, 6):
+            state = {}
+            for i in range(5 * period):
+                alerts = _watch.observe(state, str(i % period), "result")
+                if i + 1 == 3 * period:
+                    self.assertIn("repeat", alerts)
+            self.assertIn("stop", alerts)
+            self.assertEqual(state["deny"], "0")
+            _watch.observe(state, "edit", "done", True)
+            self.assertNotIn("deny", state)
+        state = {}
+        for i in range(1, 201):
+            alerts = _watch.observe(state, "check", str(i))
+            self.assertNotIn("repeat", alerts)
+            if i in (30, 100, 200):
+                self.assertIn({30: "checkpoint", 100: "reassess", 200: "budget"}[i], alerts)
+
+    def test_claude_hook_scoped_denial_and_no_raw_content(self):
+        self.call("bash", ROOT / "claude/install.sh", "--company", "wb")
+        script = self.home / ".claude/agentic-loop/hooks/telemetry-collect.sh"
+        self.state("start", "4")
+        body = dict(cwd=str(self.root), session_id="session", agent_id="worker",
+                    tool_name="Bash", tool_input={"command": "secret-value"}, tool_response="private-data",
+                    hook_event_name="PostToolUse")
+        for i in range(5):
+            result = self.call(script, payload=body)
+            if i == 2:
+                self.assertIn("Change approach", result)
+        body["hook_event_name"] = "PreToolUse"
+        self.assertIn("deny", self.call(script, payload=body))
+        self.assertEqual(self.call(script, payload=dict(body, agent_id="other")), "")
+        self.assertEqual(self.call(script, payload=dict(body, tool_input={"command": "new"})), "")
+        for path in (self.llm / "telemetry").glob("*.json*"):
+            self.assertNotIn("private-data", path.read_text())
+            self.assertNotIn("secret-value", path.read_text())
+        for role, model, effort in (("quality", "coder-medium", "high"), ("fixer", "coder-mini", "medium"),
+                                    ("implementer", "coder-mini", "medium")):
+            text = (self.home / (".claude/agents/agentic-loop-" + role + ".md")).read_text()
+            self.assertIn("model: " + model, text)
+            self.assertIn("effort: " + effort, text)
+
+    def test_preserve_sibling_hooks_on_uninstall(self):
+        config = self.home / ".claude/settings.json"
+        config.parent.mkdir()
+        other = {"type": "command", "command": "bash other/telemetry-collect.sh"}
+        config.write_text(json.dumps({"hooks": {"Stop": [{"hooks": [other]}]}}))
+        self.call("bash", ROOT / "claude/install.sh")
+        data = json.loads(config.read_text())
+        data["hooks"]["Stop"][-1]["hooks"].append(dict(other, command="unrelated"))
+        config.write_text(json.dumps(data))
+        self.call("bash", ROOT / "claude/install.sh", "--uninstall")
+        self.assertEqual(json.loads(config.read_text())["hooks"]["Stop"],
+                         [{"hooks": [other]}, {"hooks": [dict(other, command="unrelated")]}])

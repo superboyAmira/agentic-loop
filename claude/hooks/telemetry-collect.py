@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Append one scalar-only line per Claude Code hook event to the project ledger.
 
-Never raises, never prints anything the agent must read, always exits 0.
+Print native tool feedback for monitored attempts. Ignore malformed events.
 Whitelists scalar fields only — never prompt text, thinking text, diffs, or tool output.
 """
 import json
@@ -28,6 +28,13 @@ def main() -> int:
         return 0
 
     cwd = payload.get("cwd")
+    name = payload.get("hook_event_name", "")
+    if name in ("PreToolUse", "PostToolUse", "PostToolUseFailure"):
+        from _watch import hook
+        response = hook(payload, cwd or Path.cwd(), name)
+        if response:
+            print(json.dumps(response))
+        return 0
     try:
         d = ensure_dir(resolve_dir(cwd))
     except OSError:

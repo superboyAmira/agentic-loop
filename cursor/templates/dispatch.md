@@ -24,10 +24,8 @@ the current plan and open findings. Reconcile outstanding tasks before continuin
 Do not reinitialize an unfinished loop, force a reset or replay accepted work.
 Use the parent's existing session for all interactive decisions.
 
-For each step run `python3 "$S" step N in_progress` then
-`python3 "$T" mark "Step N · Name"`. Only the parent changes plan checkboxes,
-writes progress and advances state. On success run `step N done` and
-`python3 "$T" report --step N`. Save decisions and the report in session docs.
+For each step use `python3 "$S" start N` then `python3 "$S" finish N --note "parent decision and next action"`. Follow the limits reference for progress checks and checkpoints.
+Only the parent changes plan checkboxes, decides disputes and approves handoff.
 Use `await QUESTION` for user decisions and `block REASON` for blockers.
 Run `bump COUNTER --scope SCOPE` before capped actions. Exit 3 stops the loop.
 Checkpoint at the context warning and resume in a fresh chat.
@@ -47,6 +45,6 @@ Run `python3 "$G" run --label N` after each batch and repair. Require
 On a red or stale gate stop progression. Use `bump verify_repairs --scope N`,
 dispatch a scoped fixer with the failed hints and allowed files and rerun the
 full gate. Never weaken tests. Record each review with
-`python3 "$T" findings --step N --reviewer NAME --iteration I --total N --accepted A --rejected R --severe-accepted S`.
+`python3 "$T" findings --step N --reviewer NAME --iteration I --total N --accepted A --rejected R --severe-accepted S --ids ID1,ID2` (omit IDs when zero accepted).
 Finish with `python3 "$T" summary`. Ask for explicit authorization before
 committing or publishing. Never publish in evaluation mode.

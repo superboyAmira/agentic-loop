@@ -17,8 +17,8 @@ connection. On a corporate Mac requiring the gateway, use
 
 The installer renders six skills from [shared phases](../templates/phases.md)
 and twelve custom agents from [shared briefs](../agents/). It checks for local
-differences before writing. Back up edited skills and agents first. Use
-`./cursor/install.sh --force` to replace the previous pack after reviewing
+differences before writing. Upgrades compare generated files against a local ownership manifest. Unmodified managed copies update automatically. Back up edited skills and agents first. Use
+`./cursor/install.sh --force` to replace a legacy or locally modified pack after reviewing
 those changes. Unrelated agents and hook commands are preserved.
 
 - `--no-hooks` leaves the existing hook configuration untouched.

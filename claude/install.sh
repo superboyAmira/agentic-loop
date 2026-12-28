@@ -162,6 +162,7 @@ cp "$ROOT/claude/hooks/telemetry-collect.sh" \
    "$ROOT/claude/hooks/telemetry-collect.py" \
    "$ROOT/hooks/telemetry-report.py" \
    "$ROOT/claude/hooks/merge-hooks.py" \
+   "$ROOT/hooks/_watch.py" \
    "$ROOT/hooks/_ledger.py" \
    "$ROOT/hooks/_analytics.py" \
    "$ROOT/claude/hooks/hooks.template.json" \
@@ -170,6 +171,7 @@ chmod +x "$DEST_HOOKS/telemetry-collect.sh" "$DEST_HOOKS"/*.py
 
 echo "→ scripts → $DEST_BIN"
 cp "$ROOT/bin/_common.py" \
+   "$ROOT/bin/_workflow.py" \
    "$ROOT/bin/verify-gate.py" \
    "$ROOT/bin/loop-state.py" \
    "$ROOT/bin/check-models.py" \
@@ -203,8 +205,7 @@ if [[ "$WITH_HOOKS" -eq 1 ]]; then
     echo "→ hook wiring skipped: python3 not found (collector still copied)" >&2
   else
     python3 "$DEST_HOOKS/merge-hooks.py" \
-      --target "$CLAUDE_HOME/settings.json" \
-      --command "bash $DEST_HOOKS/telemetry-collect.sh"
+      --target "$CLAUDE_HOME/settings.json"
     echo "  ✓ telemetry collector active in every project"
   fi
 else

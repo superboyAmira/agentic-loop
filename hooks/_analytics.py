@@ -31,7 +31,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "bin"))
 
 from _common import (  # noqa: E402
-    STEP_NAMES, STEP_ORDER, llm_dir, load_limits, now_iso, project_root, read_json,
+    STEP_NAMES, STEP_ORDER, check_owner, client, llm_dir, load_limits, now_iso, project_root, read_json,
 )
 from _ledger import analytics_dirs, claude_home_dir, ensure_analytics_dir, resolve_dir  # noqa: E402
 
@@ -200,6 +200,8 @@ def _loop_since_ts(events: list, state: dict, reporter) -> float | None:
             if e.get("type") == "loop_init" and e.get("run_id") == run_id and e.get("ts"):
                 init_ts = e["ts"]
                 break
+    if init_ts and state.get("client"):
+        return init_ts
     if init_ts is None:
         inits = [e["ts"] for e in events if e.get("type") == "loop_init" and e.get("ts")]
         if inits:
@@ -250,6 +252,71 @@ def _atomic_write_text(path: Path, text: str) -> None:
     os.replace(tmp, path)
 
 
+def efficiency(events, review_yield, tokens):
+    """Estimate activity from observed events. Break intervals across explicit user pauses."""
+    active = 0.0
+    last = None
+    paused = False
+    actors, causes, tasks, repairs, children = {}, {}, set(), [], []
+    repeated = 0
+    ids = {}
+    for event in events:
+        kind = event.get("type")
+        ts = event.get("ts")
+        if ts is not None:
+            if last is not None and not paused:
+                active += max(0, min(ts - last, 120))
+            last = ts
+        if kind == "status":
+            paused = event.get("status") != "in_progress"
+        if kind == "mark":
+            paused = False
+        if kind == "retry":
+            reason = event.get("reason")
+            if reason not in ("partial", "verification", "stalled", "transport", "scope", "budget",
+                              "task_retries", "verify_repairs"):
+                reason = "other"
+            causes[reason] = causes.get(reason, 0) + 1
+        if kind == "verify":
+            tasks.update(event.get("tasks", []))
+            if event.get("regression") is not None:
+                repairs.append(event["regression"])
+        if kind == "findings":
+            rev = _sanitize_reviewer(event.get("reviewer"))
+            ids.setdefault(rev, set()).update(event.get("ids", []))
+        if kind == "tool_progress":
+            actors[event["actor"]] = event.get("first_edit")
+            repeated += int("repeat" in event.get("alerts", []))
+        if kind == "t3_child":
+            children.append(event)
+            if event.get("tools") is not None:
+                actors[event["job"]] = event.get("firstEdit")
+            repeated += event.get("repeats") or 0
+    for reviewer, slot in review_yield.items():
+        matching = [e for e in events if e.get("type") == "findings"
+                    and _sanitize_reviewer(e.get("reviewer")) == reviewer]
+        if all(len(e.get("ids", [])) == e["accepted"] for e in matching):
+            slot["unique_accepted"] = len(ids[reviewer])
+    measured = [n - 1 for n in actors.values() if n]
+    usage = tokens["total"] if tokens["available"] and tokens["parent_in"] else None
+    source = "transcripts"
+    if client() == "t3":
+        source = "reported children"
+        values = [e.get(k) for e in children for k in ("inputTokens", "outputTokens")]
+        usage = sum(values) if values and None not in values else None
+    if client() == "cursor":
+        import cursor_report
+        source = "reported generations"
+        agg = cursor_report.aggregate(events)
+        if agg["has_tokens"]:
+            usage = agg["totals"]["input"] + agg["totals"]["output"]
+    return dict(active_estimate_s=round(active, 1), tools_before_first_edit_median=(
+        statistics.median(measured) if measured else None), measured_edits=len(measured),
+        repeat_alerts=repeated if actors else None, retry_causes=causes, verified_tasks=len(tasks),
+        tokens_per_verified_task=round(usage / len(tasks)) if usage and tasks else None,
+        token_scope=source, comparable_repairs=len(repairs), repairs_with_new_failed_checks=sum(repairs))
+
+
 def collect_loop_record(root: Path | None = None, status_override: str | None = None, reporter=None) -> dict:
     """Build a 100% anonymized telemetry record for the current loop in `root`."""
     rep = reporter or _load_reporter()
@@ -258,6 +325,7 @@ def collect_loop_record(root: Path | None = None, status_override: str | None = 
     if not isinstance(state, dict):
         state = {}
 
+    check_owner(state)
     ledger_dir = resolve_dir(proj)
     events = rep.read_events(ledger_dir / "events.jsonl")
     since_ts = _loop_since_ts(events, state, rep)
@@ -502,12 +570,17 @@ def collect_loop_record(root: Path | None = None, status_override: str | None = 
         end_ts = max(ts_candidates_end) if ts_candidates_end else time.time()
         session_wall_s = round(max(0.0, end_ts - min(ts_candidates_start)), 1)
 
-    known_step_walls = [s["wall_s"] for s in steps_out if s["wall_s"] is not None]
-    active_steps_wall_s = round(sum(known_step_walls), 1) if known_step_walls else None
+    stats = efficiency(loop_events, review_yield, tokens)
+    active_steps_wall_s = stats["active_estimate_s"]
+    if tps and (not tokens["parent_in"] or (tokens["subagents_count"] and not tokens["subagents_in"])):
+        tokens["available"] = False
+        stats["tokens_per_verified_task"] = None
 
     now_ts = time.time()
     return {
         "schema": SCHEMA_VERSION,
+        "client": client(),
+        "efficiency": stats,
         "run_id": run_id,
         "recorded_at": now_iso(),
         "recorded_ts": round(now_ts, 3),
@@ -596,6 +669,17 @@ def _fmt_tok(n) -> str:
     return f"{n:,}"
 
 
+def suspected_fixture(row):
+    # Historical test_block_syncs_current_step_status ran against the user's analytics.
+    # Retain every record on disk, including ambiguous cases.
+    steps = row.get("steps") or []
+    return ("client" not in row and row.get("status") == "blocked" and len(steps) == 1
+            and steps[0].get("step") == "4" and steps[0].get("segments") == 0
+            and not row.get("transcripts_count") and not row.get("counters")
+            and not (row.get("verify_gate") or {}).get("runs_total")
+            and isinstance(row.get("session_wall_s"), (int, float)) and row["session_wall_s"] <= 2)
+
+
 def render_summary_md(records: list[dict], include_evals: bool = False) -> str:
     """Render an actionable Markdown report for optimizing the skill without project access."""
     rows = [r for r in records if include_evals or not r.get("eval")]
@@ -606,6 +690,10 @@ def render_summary_md(records: list[dict], include_evals: bool = False) -> str:
         "Contains **zero** project names, file paths, git branches, plan text, or code.",
         "",
     ]
+    excluded = sum(suspected_fixture(r) for r in rows)
+    if excluded:
+        out.append(f"Excluded {excluded} likely legacy test runs. Raw records remain available via analytics --json.")
+        rows = [r for r in rows if not suspected_fixture(r)]
     if not rows:
         out.append("_No anonymized loop runs recorded yet._")
         out.append("")
@@ -645,6 +733,13 @@ def render_summary_md(records: list[dict], include_evals: bool = False) -> str:
     status_str = ", ".join(f"{k}: {v}" for k, v in sorted(by_status.items()))
     out.append("## Overview")
     out.append(f"- **Recorded loops**: {n} ({status_str}) · versions: {', '.join(sorted(versions)) or 'unknown'}")
+    stats = [r["efficiency"] for r in rows if r.get("efficiency")]
+    if stats:
+        out.append(f"- Repeat alerts: {sum(x['repeat_alerts'] or 0 for x in stats)} "
+                   f"across {sum(x['repeat_alerts'] is not None for x in stats)} measured loops")
+        out.append(f"- Repairs with newly failing checks: {sum(x['repairs_with_new_failed_checks'] for x in stats)}"
+                   f"/{sum(x['comparable_repairs'] for x in stats)} comparable repairs")
+        out.append(f"- Verified tasks: {sum(x['verified_tasks'] for x in stats)}")
     if walls:
         out.append(
             f"- **Session wall (median / mean / max)**: "

@@ -51,6 +51,34 @@ def require_green(root):
     require(gate.returncode == 0, "blocked by red, absent or stale verify gate")
 
 
+def ensure_resolved(state, retry_step=None):
+    for key, job in state["t3"]["jobs"].items():
+        if job["status"] == "done" or job.get("resolution"):
+            continue
+        if retry_step == job["step"] and job["status"] in ("failed", "partial", "cancelled"):
+            continue
+        raise ValueError("reconcile T3 job " + key + " (" + job["status"] + ") before advancing")
+
+
+def reconcile(state, args):
+    jobs = state["t3"]["jobs"]
+    job = jobs.get(args.job)
+    require(job and not job.get("resolution") and job["status"] in
+            ("mismatch", "failed", "partial", "cancelled"), "expected an unresolved terminal job")
+    require(args.reason.strip(), "record the parent's decision and evidence")
+    if args.replacement:
+        other = jobs.get(args.replacement)
+        require(other and other["status"] == "done" and other["agent"] == job["agent"]
+                and other["step"] == job["step"] and other["started"] > job["started"],
+                "expected a successful later attempt for the same role and step")
+    if job["status"] == "mismatch":
+        require(args.discard and state["status"] == "blocked", "discard mismatched output and revalidate")
+        resume(state, args)
+    job["resolution"] = {"replacement": args.replacement, "discarded": args.discard,
+                         "reason": args.reason}
+    return {"reconciled": args.job}
+
+
 def reserve(root, state, args):
     saved = state["t3"]
     require(re.fullmatch(r"[a-zA-Z0-9_.-]{1,64}", args.job), "invalid job ID")
@@ -101,8 +129,13 @@ def record(root, state, args):
     if args.status == "running":
         item["status"] = "running"
         return {"status": "running"}
-    for metric in (args.input_tokens, args.output_tokens, args.compacts, args.tool_errors):
+    for metric in (args.input_tokens, args.output_tokens, args.compacts, args.tool_errors,
+                   args.tools, args.first_edit, args.repeats):
         require(metric is None or metric >= 0, "negative usage")
+    if args.tools is not None:
+        require((args.first_edit or 0) <= args.tools and (args.repeats or 0) <= args.tools,
+                "inconsistent tool counts")
+        require(args.status != "done" or args.tools < 200, "tool budget reached, record partial and reassess")
     require(all(not v or re.fullmatch(r"[\w./:-]{1,100}", v) for v in (args.provider, args.model)),
             "invalid observed route")
     mismatch = ((args.provider and args.provider != item["target"]["providerInstanceId"]) or
@@ -118,7 +151,8 @@ def record(root, state, args):
                 observedModel=args.model, observedEffort=args.effort,
                 durationMs=max(0, int((time.time() - item["started"]) * 1000)),
                 inputTokens=args.input_tokens, outputTokens=args.output_tokens,
-                compacts=args.compacts, toolErrors=args.tool_errors)
+                compacts=args.compacts, toolErrors=args.tool_errors, tools=args.tools,
+                firstEdit=args.first_edit, repeats=args.repeats)
     if mismatch:
         state.update(status="blocked", blocked_reason="observed T3 route differs from approved route")
     append_ledger_event(root, dict(item, type="t3_child", job=args.job, run_id=state["run_id"]))
@@ -126,6 +160,14 @@ def record(root, state, args):
 
 
 def commands(sub, handler):
+    p = sub.add_parser("t3-reconcile")
+    p.set_defaults(fn=handler)
+    p.add_argument("job")
+    p.add_argument("--reason", required=True)
+    group = p.add_mutually_exclusive_group(required=True)
+    group.add_argument("--replacement")
+    group.add_argument("--discard", action="store_true")
+    parent_arguments(p)
     for command in ("t3-resume", "t3-dispatch", "t3-record"):
         p = sub.add_parser(command)
         p.set_defaults(fn=handler)
@@ -141,7 +183,7 @@ def commands(sub, handler):
                 p.add_argument("--provider")
                 p.add_argument("--model")
                 p.add_argument("--effort", choices=["low", "medium", "high", "server_default"])
-                for key in ("input-tokens", "output-tokens", "compacts", "tool-errors"):
+                for key in ("input-tokens", "output-tokens", "compacts", "tool-errors", "tools", "first-edit", "repeats"):
                     p.add_argument("--" + key, type=int)
 
 

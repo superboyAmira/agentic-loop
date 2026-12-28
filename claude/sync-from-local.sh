@@ -60,11 +60,13 @@ HOOK_FILES=(
   telemetry-collect.py
   telemetry-report.py
   merge-hooks.py
+  _watch.py
   _ledger.py
   _analytics.py
   hooks.template.json
 )
 BIN_FILES=(
+  _workflow.py
   _common.py
   verify-gate.py
   loop-state.py

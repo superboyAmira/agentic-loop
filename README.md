@@ -108,7 +108,7 @@ LLM reviewers are subjective and expensive; the compiler, linter and tests are o
 cheap. `bin/verify-gate.py` runs the project's build / vet / lint / test commands from
 `.llm/verify.json` (detected at Step 0, confirmed by you, committed), writes machine-readable
 results to `.llm/verify/last.json`, and exits non-zero on red. Step 5 never starts on red;
-neither does any later review phase or the PR. A green run goes stale as soon as code changes
+neither does any later review phase or the PR. A green run is bound to the client, run ID and verification rules. Edits during a check fail the run. A green run also goes stale as soon as code changes
 (tree fingerprint), and only the orchestrator's gate run counts - a subagent saying "tests pass"
 does not. Red -> fixer with the failing output -> re-run, at most 2 times, then it asks you.
 
@@ -118,7 +118,7 @@ Step repetition and not knowing when to stop are the two most common multi-agent
 Every repeatable action has a cap in
 [`limits.md`](skills/agentic-loop/references/limits.md) (task retries, gate repairs, review
 iterations, plan-review rounds, replans), enforced by `loop-state.py bump`, which exits `3` when a
-cap is exceeded. A review phase also stops early when an iteration's fixer accepts nothing. Every
+cap is exceeded. A review phase also stops early when the parent confirms no progress. Every
 step has an explicit "done when"; reviews never loop back to plan-exec without asking you.
 
 ### Resumable state & HUD
@@ -131,6 +131,33 @@ Claude Code or `$agentic-loop-t3 resume` in T3 Code. For WB in T3, append
 
 If you use `claude-hud` (requires optional `node`), pass `--extra-cmd "node ~/.claude/agentic-loop/bin/loop-hud.mjs"` to display compact pipeline progress (`✓`/`→`/`?`/`-`/`⚠`), step name, and open-findings badge (`!N`).
 
+### Parent decisions and progress
+
+The orchestrator chooses scope, adjudicates conflicting evidence, checks fixes and
+approves each handoff. A green gate allows review. The parent still decides whether
+the work meets the requirements. The five initial lenses remain independent.
+Repeat reviews follow the impact of fixes. Code changes always retain testing.
+Broad or uncertain changes get a full review. Smells, external review and final
+critical checks remain separate.
+
+Use the installed `loop-state.py` in the project root. `start N` marks a stage and
+`finish N --note "decision, evidence and next action"` records the parent verdict,
+progress, local metrics and `.llm/verify/checkpoint.json`. Pass a compact `--goal`
+at initialization. Read the checkpoint after planning, after step 4.5 and on resume.
+Use `index --base REF` to build `.llm/verify/change-index.json` from the real checkout
+including untracked files. Related tests and interfaces are hints. Supply a confirmed
+`--interface NAME` and repeat `--impact` for each affected area. The index contains
+no reviewer conclusions. See [progress and review scope](skills/agentic-loop/references/limits.md).
+
+Tool hooks in Claude and Cursor compare digests per step and worker. Repeated results
+trigger feedback after three identical actions or cycles of up to five actions.
+After five repeats a pre-tool hook rejects the next repetition. Workers with an
+agent ID stop getting tools at 200 calls. The parent can still record and resolve
+the block. Progress checks at 30 calls without edits and 100 total let the parent
+reassess evidence. Hooks require native event fields and enabled hook support.
+For providers without these events the rules travel in the brief and the parent
+checks observed counts and partial results. No separate daemon is required.
+
 ### Context discipline
 
 Every plan task runs in a fresh subagent that gets only the plan, its own task section, the
@@ -140,10 +167,18 @@ material stays in files, and the Stage report shows the parent's prompt size so 
 
 ### Review yield telemetry
 
-Every reviewer invocation records findings produced vs findings the fixer accepted
+Every reviewer invocation records findings produced and fixes the parent confirmed
 (`telemetry-report.py findings`), into a user-wide log. After 15-20 loops,
 `telemetry-report.py yield` shows which review pass earns its cost and which produces 2 accepted
-findings out of 40 - so it can be cut or re-prompted on data, not intuition.
+findings out of 40. Canonical accepted IDs allow deduplication within a reviewer.
+
+Use `telemetry-report.py analytics --json` for per-run efficiency data. Activity is
+estimated from observed intervals capped at 120 seconds, excluding explicit user
+pauses. Scoped token averages divide reported loop usage by distinct task numbers
+passed to full successful verification with `--tasks`. A repair recorded with
+`--repair` compares newly failing checks with the prior run under the same rules.
+Investigate the cause before attributing a regression to a repair. Missing usage stays unknown.
+Anonymized analytics exclude raw commands, tool responses and decision text.
 
 ### Eval loop
 
@@ -219,7 +254,7 @@ python3 $T yield              # review acceptance rate per reviewer, across all 
 ```
 
 The `SessionStart` hook records the live transcript path in
-`<project>/.llm/telemetry/session.json`, and every hook event records its transcript, so a loop
+`<project>/.llm/telemetry/session.json`, and session hooks record the transcript path, so a loop
 resumed across several sessions is still summed completely. The reporter collapses the
 transcript's per-content-block rows by message id (summing rows over-counts tokens 2-3x), adds
 subagent usage from `<session>/subagents/agent-*.jsonl`, and reports the parent's last prompt

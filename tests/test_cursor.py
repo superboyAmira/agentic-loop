@@ -52,7 +52,7 @@ class Cursor(unittest.TestCase):
         self.install()
         self.assertEqual(first, self.config.read_bytes())
         hooks = json.loads(first)["hooks"]
-        self.assertEqual(len(hooks), 9)
+        self.assertEqual(len(hooks), 10)
         self.assertEqual(len(hooks["stop"]), 2)
         self.assertIn(other, hooks["stop"])
         self.assertNotIn(old, hooks["stop"])
@@ -140,3 +140,32 @@ class Cursor(unittest.TestCase):
         state("done")
         self.assertTrue((self.cursor / "agentic-loop/analytics/loops.jsonl").is_file())
         self.assertFalse((self.home / ".claude").exists())
+
+    def test_owned_upgrade_and_hook_denial(self):
+        self.install()
+        skill = self.cursor / "skills/cursor-agentic-loop/SKILL.md"
+        original = skill.read_text()
+        skill.write_text("previous managed copy")
+        manifest = self.cursor / "agentic-loop/cursor-files.json"
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("cursor_install", ROOT / "cursor/bin/install.py")
+        installer = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(installer)
+        owned = json.loads(manifest.read_text())
+        owned[str(skill.parent)] = installer.fingerprint(skill.parent)
+        manifest.write_text(json.dumps(owned))
+        self.install()
+        self.assertEqual(skill.read_text(), original)
+        self.script("loop-state", "init", "--session", "demo")
+        self.script("loop-state", "start", "4")
+        body = json.dumps(dict(workspace_roots=[str(self.project)], conversation_id="c",
+                               tool_name="Shell", tool_input={"command": "inspect"}, tool_output="unchanged"))
+        hook = self.runtime / "hooks/telemetry-collect.sh"
+        for _ in range(5):
+            self.command(hook, "postToolUse", payload=body)
+        self.assertEqual(json.loads(self.command(hook, "preToolUse", payload=body))["permission"], "deny")
+        (self.project / ".llm/verify.json").write_text(json.dumps({"steps": [{"name": "test", "cmd": "true"}]}))
+        self.script("verify-gate", "run")
+        self.script("loop-state", "finish", "4", "--note", "inspected")
+        self.script("loop-state", "block", "needs input")
+        self.script("loop-state", "done", success=False)

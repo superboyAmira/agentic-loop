@@ -9,7 +9,7 @@ Installed as `~/.claude/skills/agentic-loop/references/model-routing.md` when `-
 planner             = msk(coder-medium, coder)     high     # 512k/24k peak | 512k/16k offpeak · parent steps 0-2
 plan-reviewer       = msk(coder-medium, coder)     high     # 512k/24k peak | 512k/16k offpeak · step 3
 external-reviewer   = msk(coder-medium, coder)     high     # 512k/24k peak | 512k/16k offpeak · step 7
-reviewer            = coder-medium                 medium   # 512k/24k · steps 5, 6, 8
+reviewer            = coder-medium                 high     # 512k/24k · steps 5, 6, 8
 executor            = coder-mini                   medium   # 256k/16k · step 4 implementer + fixer
 cheap               = coder-mini                   low      # 256k/16k · step -1 bootstrap + step 9 docs
 ```

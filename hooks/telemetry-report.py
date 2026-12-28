@@ -447,6 +447,9 @@ def _print_block(step, name, agg, sub, start, findings, verifies, note=None):
 
 
 def cmd_findings(args):
+    from _common import check_owner, project_root, read_json
+    state = read_json(project_root() / ".llm/loop-state.json", {})
+    check_owner(state)
     d, evt, sess = ledger_paths()
     if args.total < 0:
         print("! --total must be >= 0", file=sys.stderr)
@@ -463,15 +466,22 @@ def cmd_findings(args):
     if accepted < 0 or rejected < 0:
         print("! --accepted and --rejected must be >= 0", file=sys.stderr)
         return 2
-    if accepted + rejected > args.total:
-        print("! accepted + rejected exceeds total", file=sys.stderr)
+    if (accepted + rejected != args.total or args.iteration < 1 or
+            (args.severe_accepted is not None and not 0 <= args.severe_accepted <= accepted)):
+        print("! require accepted + rejected = total and severe accepted within accepted", file=sys.stderr)
         return 2
+    import hashlib
+    ids = sorted(set(args.ids.split(","))) if args.ids else []
+    if ids and (len(ids) != accepted or any(not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", i) for i in ids)):
+        sys.exit("supply a distinct canonical ID per accepted finding")
     _, sessinfo = load_transcript(sess)
     event = {
         "type": "findings", "step": str(args.step), "reviewer": args.reviewer,
         "iteration": args.iteration, "total": args.total, "accepted": accepted,
         "rejected": rejected, "severe_accepted": args.severe_accepted,
     }
+    if ids:
+        event["ids"] = [hashlib.sha256(i.encode()).hexdigest()[:16] for i in ids]
     append_event(evt, dict(event))
     row = dict(event)
     row.update(ts=time.time(), project=Path.cwd().name,
@@ -697,7 +707,7 @@ def cmd_record_loop(args):
 
 
 def cmd_analytics(args):
-    from _analytics import load_all_records, render_summary_md
+    from _analytics import load_all_records, render_summary_md, suspected_fixture
     from _ledger import analytics_dirs
     adirs = analytics_dirs()
     rows = load_all_records(adirs)
@@ -714,7 +724,7 @@ def cmd_analytics(args):
     if args.last and args.last > 0:
         rows = rows[-args.last:]
     if args.json:
-        print(json.dumps({"analytics_dirs": [str(d) for d in adirs], "count": len(rows), "loops": rows},
+        print(json.dumps({"analytics_dirs": [str(d) for d in adirs], "count": len(rows), "suspected_fixtures": sum(suspected_fixture(r) for r in rows), "loops": rows},
                          indent=2, ensure_ascii=False))
         return 0
     print(render_summary_md(rows, include_evals=True))
@@ -741,6 +751,7 @@ def main():
     p.add_argument("--accepted", type=int, default=None, help="findings the fixer fixed (optional when --total 0)")
     p.add_argument("--rejected", type=int, default=None, help="findings the fixer rejected (default total-accepted)")
     p.add_argument("--iteration", type=int, default=1)
+    p.add_argument("--ids", help="comma-separated canonical IDs of accepted findings")
     p.add_argument("--severe-accepted", type=int, default=None, help="accepted CRITICAL+MAJOR findings")
     p.set_defaults(fn=cmd_findings)
     p = sub.add_parser("yield", help="acceptance rate per review step/reviewer across all runs")

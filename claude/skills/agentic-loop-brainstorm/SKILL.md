@@ -20,11 +20,13 @@ Collaborative design dialogue **before** implementation. No production code is w
 
 ## Process
 
+In an active loop run `loop-state.py start 1` before brainstorming.
+
 1. **Understand:** read `.llm/manifest.json`, `CLAUDE.md`, `AGENTS.md`, `README.md`, and `git log --oneline -10`. Ask clarifying questions **one at a time** (prefer multiple choice) covering goal, constraints, success criteria, and integration points.
 2. **Explore approaches:** propose **2–3** options with trade-offs (lead with a recommendation; YAGNI) unless obvious or already specified. Wait for user choice.
 3. **Validate design:** present concise sections (~200–300 words: architecture, components, data flow, error handling, testing) and validate with the user.
 4. **Persist session docs (mandatory before leaving):** per `~/.claude/skills/agentic-loop/references/session-docs.md`, write/update `docs/agentic/yyyymmdd-<slug>/{README,brainstorm,needs-documenting}.md` (capture every Q&A and put passing constraints in `## Constraints`). Chat-only brainstorm = incomplete.
-5. **Next step gate:** emit Stage report (`~/.claude/skills/agentic-loop/references/stage-report.md`), then ask:
+5. **Next step gate:** run `loop-state.py finish 1 --note "agreed scope and next action"` in an active loop (`~/.claude/skills/agentic-loop/references/stage-report.md`), then ask:
    - **Write plan** -> `agentic-loop-plan-make`
    - **Start now** -> tiny scope only (session docs still written)
    - **Done** -> stop

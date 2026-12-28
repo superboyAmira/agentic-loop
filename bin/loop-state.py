@@ -26,13 +26,14 @@ import argparse
 import json
 import subprocess
 import sys
+import time
 import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import (  # noqa: E402
     STEP_NAMES, STEP_ORDER, T3_BIN, append_ledger_event, git, llm_dir, load_limits, now_iso, project_root,
-    read_json, tree_fingerprint, write_json,
+    read_json, verification_key, check_owner, client, writer, write_json,
 )
 
 EXIT_LIMIT = 3
@@ -49,6 +50,8 @@ def load(root: Path) -> dict:
     st = read_json(state_path(root))
     if not isinstance(st, dict):
         sys.exit("no .llm/loop-state.json - run `loop-state.py init --session <slug>` first")
+    check_owner(st)
+    st.setdefault("client", client())
     if "cursor" in st or CURSOR_ROUTES.exists():
         if "cursor" not in st or st["cursor"] != read_json(CURSOR_ROUTES):
             sys.exit("resume with the original client and Cursor routing")
@@ -73,10 +76,18 @@ def next_step(st: dict) -> str | None:
     return STEP_ORDER[i + 1] if i + 1 < len(STEP_ORDER) else None
 
 
+def validate_session(session):
+    if not session or Path(session).name != session or session in (".", ".."):
+        sys.exit("use a single safe session slug")
+
+
 def cmd_init(args, root: Path) -> int:
+    validate_session(args.session)
     path = state_path(root)
+    old = read_json(path, {})
+    if path.exists() and old.get("status") != "done":
+        check_owner(old)
     if path.exists() and not args.force:
-        old = read_json(path, {})
         if old.get("status") != "done":
             print(f"refusing: unfinished loop state exists (session {old.get('session')}, "
                   f"step {old.get('current_step')}, status {old.get('status')}). "
@@ -95,12 +106,14 @@ def cmd_init(args, root: Path) -> int:
     run_id = uuid.uuid4().hex[:12]
     st = {
         "schema": 1,
+        "client": client(),
         "run_id": run_id,
         "session": args.session,
         "session_dir": f"docs/agentic/{args.session}",
         "plan": args.plan,
         "branch": args.branch or git(root, "rev-parse", "--abbrev-ref", "HEAD"),
         "entry": args.entry,
+        "goal": args.goal,
         "status": "in_progress",
         "current_step": None,
         "steps": {},
@@ -147,7 +160,7 @@ def cmd_show(args, root: Path) -> int:
     v = st.get("verify") or {}
     if v:
         cfg = read_json(llm_dir(root) / "verify.json", {}) or {}
-        fresh = tree_fingerprint(root, cfg.get("fingerprint_exclude")) == v.get("fingerprint")
+        fresh = cfg and all(v.get(k) == val for k, val in verification_key(root, cfg).items())
         print(f"verify       : {v.get('status')} at {v.get('at')}"
               + ("" if fresh else "  (stale: code changed since - re-run the gate)"))
     else:
@@ -179,11 +192,21 @@ def cmd_step(args, root: Path) -> int:
     if args.id not in STEP_ORDER:
         sys.exit(f"unknown step {args.id!r}; expected one of {STEP_ORDER}")
     st = load(root)
-    if "cursor" in st and args.id in ("5", "6", "7", "8", "9", "10") and args.status == "in_progress":
+    if st["status"] == "done":
+        sys.exit("loop already finished")
+    if st["status"] in ("blocked", "awaiting_user") and args.status != "in_progress":
+        sys.exit("restart the active step after resolving the block")
+    if args.cmd == "start" and args.id == "4" and st.get("steps", {}).get("3", {}).get("status") == "in_progress":
+        sys.exit("record the plan review decision first")
+    if "t3" in st and args.status in ("in_progress", "done"):
+        import t3_dispatch
+        t3_dispatch.ensure_resolved(st, retry_step=args.id if args.status == "in_progress" else None)
+    if args.id in ("5", "6", "7", "8", "9", "10") and args.status == "in_progress":
         check_green(root)
     steps = st.setdefault("steps", {})
     cleared = []
     if args.status == "in_progress":
+        st["attempt"] = st.get("attempt", 0) + 1
         cur_idx = STEP_ORDER.index(args.id)
         for sid in list(steps.keys()):
             if sid in STEP_ORDER and STEP_ORDER.index(sid) > cur_idx:
@@ -197,6 +220,8 @@ def cmd_step(args, root: Path) -> int:
                 "cleared": sorted(cleared, key=lambda s: STEP_ORDER.index(s)),
             })
     entry = steps.setdefault(args.id, {})
+    if args.status == "in_progress":
+        entry["started"] = time.time()
     entry["status"] = args.status
     entry["at"] = now_iso()
     if args.note:
@@ -207,10 +232,50 @@ def cmd_step(args, root: Path) -> int:
     elif st.get("status") in ("blocked", "awaiting_user"):
         st["status"] = "in_progress"
         st["blocked_reason"] = None
+    if args.cmd == "finish":
+        from _workflow import checkpoint, report
+        if args.goal:
+            st["goal"] = args.goal
+        report(root, st, args.id, args.note)
+        checkpoint(root, st, next_step(st))
     save(root, st)
+    if args.cmd == "start":
+        append_ledger_event(root, {"type": "mark", "label": "Step " + args.id + " · " + STEP_NAMES[args.id]})
+    if args.cmd == "finish":
+        return 0
     suffix = f" (reset downstream steps: {', '.join(cleared)})" if cleared else ""
     print(f"step {args.id} · {STEP_NAMES[args.id]} -> {args.status}{suffix}")
     return 0
+
+
+def cmd_phase(args, root):
+    from _workflow import index, checkpoint
+    st = load(root)
+    if args.cmd == "start":
+        if st["status"] == "in_progress" and st["current_step"] == args.id and (
+                st["steps"].get(args.id, {}).get("status") == "in_progress"):
+            print("already running step " + args.id)
+            return 0
+        return cmd_step(args, root)
+    if args.cmd == "checkpoint":
+        checkpoint(root, st, next_step(st))
+        print(".llm/verify/checkpoint.json")
+        return 0
+    if st["status"] != "in_progress":
+        sys.exit("resume this loop before proceeding")
+    if args.cmd == "index":
+        check_green(root)
+        index(root, st, args)
+        return 0
+    if st["current_step"] != args.id or st["steps"][args.id]["status"] != "in_progress":
+        sys.exit("finish only the current active step")
+    if not args.note.strip():
+        sys.exit("the parent must record its decision")
+    if args.id in ("0", "4", "4.5", "5", "6", "7", "8", "9", "10"):
+        check_green(root)
+    if args.id == "3" and st["gates"].get("plan-review", {}).get("status") not in ("pass", "skipped"):
+        sys.exit("record the plan review decision first")
+    return cmd_step(args, root)
 
 
 def cmd_gate(args, root: Path) -> int:
@@ -240,6 +305,8 @@ def cmd_bump(args, root: Path) -> int:
         print(f"LIMIT HIT: {args.counter}[{scope}] = {n} > {limit}. Stop and escalate to the user "
               f"(`loop-state.py block ...`).")
         return EXIT_LIMIT
+    if args.counter in ("task_retries", "verify_repairs"):
+        append_ledger_event(root, {"type": "retry", "reason": args.cause or args.counter})
     print(f"{args.counter}[{scope}] = {n}/{limit}")
     return 0
 
@@ -267,6 +334,7 @@ def cmd_set(args, root: Path) -> int:
             st[key] = val
             changed.append(f"{key}={val}")
     if args.session:
+        validate_session(args.session)
         st["session"] = args.session
         st["session_dir"] = f"docs/agentic/{args.session}"
         changed.append(f"session={args.session}")
@@ -308,6 +376,7 @@ def _set_status(root: Path, status: str, reason: str | None) -> None:
     st = load(root)
     st["status"] = status
     st["blocked_reason"] = reason
+    append_ledger_event(root, {"type": "status", "status": status})
     if status == "blocked":
         cur = st.get("current_step")
         if cur and cur in STEP_ORDER:
@@ -345,17 +414,12 @@ def cmd_await(args, root: Path) -> int:
 
 def cmd_done(args, root: Path) -> int:
     st = load(root)
-    if "cursor" in st:
-        check_green(root)
+    if st["status"] != "in_progress":
+        sys.exit("resume the blocked or paused loop before handoff")
+    check_green(root)
     if "t3" in st:
         import t3_dispatch
-        if st["status"] != "in_progress" or any(
-                job["status"] in ("reserved", "running") for job in st["t3"]["jobs"].values()):
-            sys.exit("reconcile blocked or pending T3 work before handoff")
-        try:
-            t3_dispatch.require_green(root)
-        except ValueError as exc:
-            sys.exit(str(exc))
+        t3_dispatch.ensure_resolved(st)
     _set_status(root, "done", None)
     print("loop marked done")
     _record_skill_analytics(root, "done", verbose=True)
@@ -378,7 +442,10 @@ def cmd_t3(args, root: Path) -> int:
         st = load(root)
         if "t3" not in st:
             sys.exit("legacy checkpoint, resume it with its original host")
-        if args.cmd == "t3-resume":
+        if args.cmd == "t3-reconcile":
+            result = t3_dispatch.reconcile(st, args)
+            save(root, st)
+        elif args.cmd == "t3-resume":
             result = t3_dispatch.resume(st, args)
         else:
             action = t3_dispatch.reserve if args.cmd == "t3-dispatch" else t3_dispatch.record
@@ -397,6 +464,7 @@ def main() -> int:
     p.add_argument("--session", required=True, help="yyyymmdd-<slug>")
     p.add_argument("--plan")
     p.add_argument("--entry", default="full")
+    p.add_argument("--goal")
     p.add_argument("--branch")
     p.add_argument("--force", action="store_true")
     p.set_defaults(fn=cmd_init, t3=False, company=None, provider=None, model=None, snapshot=None)
@@ -410,6 +478,21 @@ def main() -> int:
     p = sub.add_parser("show")
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=cmd_show)
+
+    from _workflow import IMPACTS
+    for command in ("start", "finish"):
+        p = sub.add_parser(command)
+        p.add_argument("id", choices=STEP_ORDER)
+        p.add_argument("--note", required=command == "finish", help="parent decision and next action")
+        if command == "finish":
+            p.add_argument("--goal")
+        p.set_defaults(fn=cmd_phase, status="done" if command == "finish" else "in_progress")
+    sub.add_parser("checkpoint").set_defaults(fn=cmd_phase)
+    p = sub.add_parser("index", help="build neutral evidence, suggest a step 5 review scope")
+    p.add_argument("--base", required=True)
+    p.add_argument("--impact", choices=IMPACTS, action="append", default=[])
+    p.add_argument("--interface", action="append", default=[])
+    p.set_defaults(fn=cmd_phase)
 
     p = sub.add_parser("step")
     p.add_argument("id")
@@ -426,6 +509,7 @@ def main() -> int:
     p = sub.add_parser("bump")
     p.add_argument("counter")
     p.add_argument("--scope", help="e.g. the step (4.5) or task (task-3) the counter applies to")
+    p.add_argument("--cause", choices=("partial", "verification", "stalled", "transport", "scope", "budget"))
     p.set_defaults(fn=cmd_bump)
 
     p = sub.add_parser("reset")
@@ -465,11 +549,14 @@ def main() -> int:
     args = ap.parse_args()
     root = project_root(Path(args.root) if args.root else None)
     try:
-        return args.fn(args, root)
+        if args.cmd in ("show", "limits"):
+            return args.fn(args, root)
+        with writer(root):
+            return args.fn(args, root)
     except (ValueError, KeyError, OSError, TypeError, subprocess.SubprocessError) as exc:
         if args.cmd.startswith("t3-") or getattr(args, "t3", False):
             sys.exit(str(exc) if type(exc) is ValueError else "T3 check failed: " + type(exc).__name__)
-        raise
+        sys.exit(str(exc))
 
 
 if __name__ == "__main__":

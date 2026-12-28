@@ -10,6 +10,8 @@ model: claude-opus-5-5
 effort: high
 ---
 
+After 3 identical results for the same action or short cycle, change approach. At 5 stop and report partial. Check for new evidence after 30 tools without edits, reassess at 100 and return partial at 200. Include remaining work and observed tool counts when available. A partial review is never a clean verdict.
+
 Read-only plan reviewer (Step 3). Read `PLAN_FILE_PATH`, `SESSION_DIR/{brainstorm,planning,needs-documenting}.md` (if present), and `.llm/verify.json` directly by path. Do not edit files.
 
 Tool discipline: use `Glob` for file discovery and `Grep` for content search; `Read` for file contents. Use `Bash` only for execution (`git`, builds, tests) — never `cat`, `find`, `ls -R`, or shell `grep` to inspect the project.

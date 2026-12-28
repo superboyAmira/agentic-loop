@@ -12,6 +12,13 @@ def collect(event, payload):
     if not roots or not isinstance(roots[0], str) or not Path(roots[0]).is_dir():
         return
     root = Path(roots[0]).resolve()
+    if event in ("preToolUse", "postToolUse", "postToolUseFailure"):
+        from _watch import hook
+        response = hook(payload, root, event, cursor=True)
+        if event == "preToolUse":
+            return response
+    else:
+        response = {}
     row = {"hook": event, "ts": time.time()}
     for key in ("generation_id", "model", "model_id", "tool_name", "file_path", "subagent_id",
                 "subagent_type", "subagent_model", "status", "trigger"):
@@ -35,5 +42,8 @@ def collect(event, payload):
         out.write(json.dumps(row, separators=(",", ":")) + "\n")
 
 
+    return response
+
+
 if __name__ == "__main__":
-    collect(sys.argv[1], json.load(sys.stdin))
+    print(json.dumps(collect(sys.argv[1], json.load(sys.stdin)) or {}))

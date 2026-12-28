@@ -26,7 +26,7 @@ In `.llm/verify.json`: `blocking: true` skips later steps when a build fails; `r
 
 1. `loop-state.py bump verify_repairs --scope <label>` (`exit 3` -> escalate per [limits.md](limits.md)).
 2. Spawn `agentic-loop-fixer` passing **only** failing step names (`G1: <step> (<reason>)`) + compact `failed_hints` from stdout, path `.llm/verify/last.json` (or `results` path), and `PLAN_FILE_PATH` — do **not** read/paste `.llm/verify/*.log` or 60-line tails in the parent.
-3. Re-run `verify-gate.py run --label <label>`; repeat until green or `LIMIT HIT`.
+3. Re-run `verify-gate.py run --label <label> --repair`; repeat until green or `LIMIT HIT`.
 
 ## Unconfigured (`exit 2`)
 

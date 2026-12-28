@@ -27,7 +27,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import (  # noqa: E402
     DEFAULT_FINGERPRINT_EXCLUDE, append_ledger_event, git, llm_dir, now_iso, project_root,
-    read_json, tree_fingerprint, write_json,
+    read_json, verification_key, check_owner, writer, write_json,
 )
 
 DEFAULT_TIMEOUT_S = 900
@@ -198,7 +198,7 @@ def _update_loop_state(root: Path, summary: dict, label: str | None) -> None:
     state = read_json(path)
     if not isinstance(state, dict):
         return
-    state["verify"] = {k: summary[k] for k in ("status", "at", "fingerprint", "failed")}
+    state["verify"] = {k: summary[k] for k in ("status", "at", "fingerprint", "failed", "config", "client", "run_id")}
     if label:
         state.setdefault("gates", {})[f"verify@{label}"] = {"status": summary["status"], "at": summary["at"]}
         state["gates_passed"] = sorted(k for k, v in state["gates"].items() if v.get("status") == "pass")
@@ -244,6 +244,11 @@ def cmd_run(args, root: Path) -> int:
     logdir.mkdir(parents=True, exist_ok=True)
     if not (logdir / ".gitignore").exists():
         (logdir / ".gitignore").write_text("*\n")  # runtime results never get committed
+    initial = verification_key(root, cfg)
+    prior = read_json(logdir / "last.json", {})
+    comparable = all(prior.get(k) == initial[k] for k in ("config", "client", "run_id"))
+    if args.tasks and (only or not re.fullmatch(r"\d+(,\d+)*", args.tasks)):
+        sys.exit("--tasks needs comma-separated task numbers and a full run")
     t0 = time.monotonic()
     results, blocked = [], False
     for step in steps:
@@ -253,6 +258,9 @@ def cmd_run(args, root: Path) -> int:
             continue
         r = run_step(root, step, logdir, int(cfg.get("timeout_s", DEFAULT_TIMEOUT_S)))
         results.append(r)
+        if verification_key(root, load_config(root) or {}) != initial:
+            r.update(status="fail", reason="tree, verification rules or run changed during verification")
+            blocked = True
         if r["status"] == "fail" and step.get("blocking"):
             blocked = True
 
@@ -263,7 +271,7 @@ def cmd_run(args, root: Path) -> int:
         "label": args.label,
         "at": now_iso(),
         "head": git(root, "rev-parse", "HEAD"),
-        "fingerprint": tree_fingerprint(root, cfg.get("fingerprint_exclude")),
+        **initial,
         "partial": bool(only),
         "duration_s": round(time.monotonic() - t0, 1),
         "failed": failed,
@@ -273,7 +281,11 @@ def cmd_run(args, root: Path) -> int:
     # A partial run must not overwrite the last full result that `check` relies on.
     out_file = logdir / ("partial.json" if only else "last.json")
     write_json(out_file, summary)
-    append_ledger_event(root, {"type": "verify", "label": args.label, "status": summary["status"],
+    prior_green = {r["name"] for r in prior.get("steps", []) if r["status"] == "pass"}
+    append_ledger_event(root, {"type": "verify", "repair": args.repair,
+                               "regression": bool(prior_green.intersection(failed)) if comparable and args.repair else None,
+                               "tasks": args.tasks.split(",") if args.tasks and not failed else [],
+                               "label": args.label, "status": summary["status"],
                                "failed": failed, "duration_s": summary["duration_s"], "partial": bool(only)})
     if not only:
         _update_loop_state(root, summary, args.label)
@@ -296,16 +308,17 @@ def cmd_check(args, root: Path) -> int:
     elif last.get("status") != "pass":
         verdict = {"ok": False, "reason": f"last run is red: {last.get('failed')}"}
     else:
-        current = tree_fingerprint(root, cfg.get("fingerprint_exclude"))
-        if current is None or current != last.get("fingerprint"):
-            verdict = {"ok": False, "reason": "code changed since the last green run (stale)",
+        key = verification_key(root, cfg)
+        current = key["fingerprint"]
+        if not cfg or any(last.get(k) != v for k, v in key.items()):
+            verdict = {"ok": False, "reason": "code, rules or run changed since the last green run (stale)",
                        "last": last.get("fingerprint"), "current": current}
         else:
             verdict = {"ok": True, "at": last.get("at"), "label": last.get("label")}
             if args.label:
                 _update_loop_state(root, {
                     "status": "pass", "at": now_iso(),
-                    "fingerprint": last.get("fingerprint"), "failed": [],
+                    **key, "failed": [],
                 }, args.label)
                 verdict["recorded_gate"] = f"verify@{args.label}"
     print(json.dumps(verdict))
@@ -331,6 +344,8 @@ def main() -> int:
     p = sub.add_parser("run")
     p.add_argument("--label", help="loop step this run gates, e.g. 4.5 (recorded in loop-state + telemetry)")
     p.add_argument("--only", help="comma-separated step names (partial run -> partial.json; never satisfies `check`)")
+    p.add_argument("--tasks", help="comma-separated completed task numbers in this batch")
+    p.add_argument("--repair", action="store_true", help="compare a post-fix run with previous checks")
     p.set_defaults(fn=cmd_run)
     p_chk = sub.add_parser("check")
     p_chk.add_argument("--label", help="stamp verify@<label>=pass in loop-state when already fresh & green")
@@ -338,7 +353,12 @@ def main() -> int:
     sub.add_parser("show").set_defaults(fn=cmd_show)
     args = ap.parse_args()
     root = project_root(Path(args.root) if args.root else None)
-    return args.fn(args, root)
+    if args.cmd == "show" or (args.cmd == "check" and not args.label):
+        check_owner(read_json(llm_dir(root) / "loop-state.json", {}))
+        return args.fn(args, root)
+    with writer(root):
+        check_owner(read_json(llm_dir(root) / "loop-state.json", {}))
+        return args.fn(args, root)
 
 
 if __name__ == "__main__":

@@ -210,7 +210,7 @@ class TestLoopStateAndVerifyGate(unittest.TestCase):
             proj = Path(td) / "proj"
             proj.mkdir()
             _init_git_repo(proj)
-            env = _git_env()
+            env = _git_env({"CLAUDE_LOOP_ANALYTICS_DIR": str(Path(td) / "analytics")})
             ls = [sys.executable, str(BIN / "loop-state.py"), "--root", str(proj)]
             subprocess.run(ls + ["init", "--session", "20261209-replan"], env=env, capture_output=True, check=True)
             for cmd in [
@@ -232,7 +232,7 @@ class TestLoopStateAndVerifyGate(unittest.TestCase):
             proj = Path(td) / "proj"
             proj.mkdir()
             _init_git_repo(proj)
-            env = _git_env()
+            env = _git_env({"CLAUDE_LOOP_ANALYTICS_DIR": str(Path(td) / "analytics")})
             ls = [sys.executable, str(BIN / "loop-state.py"), "--root", str(proj)]
             subprocess.run(ls + ["init", "--session", "20261209-blk"], env=env, capture_output=True, check=True)
             subprocess.run(ls + ["step", "4", "in_progress"], env=env, capture_output=True, check=True)

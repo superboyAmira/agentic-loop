@@ -5,18 +5,17 @@
   merge-hooks.py --target PATH       # different settings file
   merge-hooks.py --uninstall
 
-Idempotent. Existing hooks are preserved. Our entries are recognised by the
-substring 'telemetry-collect' in the command string.
+Idempotent. Existing hooks are preserved. Match only this installation’s command, preserving siblings.
 """
 import argparse
 import json
+import shlex
 import shutil
 import sys
 import time
 from pathlib import Path
 
-EVENTS = ["SessionStart", "Stop", "SubagentStop", "PreCompact", "SessionEnd"]
-MARKER = "telemetry-collect"
+EVENTS = ["SessionStart", "Stop", "SubagentStop", "PreCompact", "SessionEnd", "PreToolUse", "PostToolUse", "PostToolUseFailure"]
 DEFAULT_CMD = "bash ~/.claude/agentic-loop/hooks/telemetry-collect.sh"
 
 
@@ -37,28 +36,35 @@ def save(path: Path, data: dict) -> None:
     path.write_text(json.dumps(data, indent=2) + "\n")
 
 
-def has_marker(entry: dict) -> bool:
-    return MARKER in json.dumps(entry)
-
-
-def install(data: dict, cmd: str) -> dict:
-    hooks = data.setdefault("hooks", {})
-    entry = {"hooks": [{"type": "command", "command": cmd}]}
+def uninstall(data: dict, cmd: str = DEFAULT_CMD) -> dict:
+    hooks = data.get("hooks", {})
+    commands = {cmd, "bash " + shlex.split(cmd)[-1]}
+    if Path(shlex.split(cmd)[-1]).expanduser() == Path.home() / ".claude/agentic-loop/hooks/telemetry-collect.sh":
+        commands.add(DEFAULT_CMD)
     for ev in EVENTS:
-        arr = hooks.setdefault(ev, [])
-        if not any(has_marker(e) for e in arr):
-            arr.append(entry)
+        groups = []
+        for group in hooks.get(ev, []):
+            entries = group.get("hooks") if isinstance(group, dict) else None
+            if not isinstance(entries, list):
+                groups.append(group)
+                continue
+            kept = [e for e in entries if not (isinstance(e, dict) and e.get("type") == "command"
+                                               and e.get("command") in commands)]
+            if kept or not entries:
+                groups.append(dict(group, hooks=kept))
+        if groups:
+            hooks[ev] = groups
+        else:
+            hooks.pop(ev, None)
+    if not hooks:
+        data.pop("hooks", None)
     return data
 
 
-def uninstall(data: dict) -> dict:
-    hooks = data.get("hooks", {})
-    for ev in list(hooks.keys()):
-        hooks[ev] = [e for e in hooks[ev] if not has_marker(e)]
-        if not hooks[ev]:
-            del hooks[ev]
-    if "hooks" in data and not data["hooks"]:
-        del data["hooks"]
+def install(data: dict, cmd: str) -> dict:
+    hooks = uninstall(data, cmd).setdefault("hooks", {})
+    for ev in EVENTS:
+        hooks.setdefault(ev, []).append({"hooks": [{"type": "command", "command": cmd}]})
     return data
 
 
@@ -72,13 +78,15 @@ def main() -> int:
     path = Path(args.target).expanduser()
     data = load(path)
 
+    cmd = (args.command if args.command != DEFAULT_CMD else
+           "bash " + shlex.quote(str(path.parent / "agentic-loop/hooks/telemetry-collect.sh")))
     if args.uninstall:
-        data = uninstall(data)
+        data = uninstall(data, cmd)
         save(path, data)
         print(f"removed agentic-loop telemetry hooks from {path}")
         return 0
 
-    data = install(data, args.command)
+    data = install(data, cmd)
     save(path, data)
     print(f"wired agentic-loop telemetry hooks into {path}")
     print(f"  events: {', '.join(EVENTS)}")

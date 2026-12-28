@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import filecmp
+import hashlib
 import json
 import os
 import re
@@ -33,8 +34,8 @@ def build(stage, runtime):
     refs.mkdir(parents=True)
     shutil.copyfile(ROOT / "VERSION", package / "VERSION")
     (package / ".cursor-runtime").write_text(json.dumps(roles, sort_keys=True))
-    for group, files in (("bin", ("_common.py", "loop-state.py", "verify-gate.py")),
-                         ("hooks", ("_ledger.py", "_analytics.py", "telemetry-report.py"))):
+    for group, files in (("bin", ("_common.py", "_workflow.py", "loop-state.py", "verify-gate.py")),
+                         ("hooks", ("_ledger.py", "_watch.py", "_analytics.py", "telemetry-report.py"))):
         (package / group).mkdir()
         for name in files:
             shutil.copyfile(ROOT / group / name, package / group / name)
@@ -75,6 +76,18 @@ def same(src, dest):
                                              for f in files(src))
 
 
+def fingerprint(path):
+    h = hashlib.sha256()
+    files = [path] if path.is_file() else sorted(path.rglob("*"))
+    for f in files:
+        if f.is_symlink():
+            raise ValueError("preserving linked file " + str(f))
+        if f.is_file() and "__pycache__" not in f.parts:
+            h.update(str(f.relative_to(path)).encode() + b"\0")
+            h.update(hashlib.sha256(f.read_bytes()).digest())
+    return h.hexdigest()
+
+
 def install(args, stage):
     home = Path(os.getenv("CURSOR_HOME") or "~/.cursor").expanduser().resolve()
     skills = Path(os.getenv("CURSOR_SKILLS_DIR") or home / "skills").expanduser().resolve()
@@ -84,6 +97,11 @@ def install(args, stage):
     targets = [(stage / "runtime", runtime)]
     for group, dest in (("skills", skills), ("agents", agents)):
         targets.extend((item, dest / item.name) for item in sorted((stage / group).iterdir()))
+    manifest = runtime.parent / "cursor-files.json"
+    if manifest.is_symlink():
+        raise ValueError("preserving linked manifest")
+    previous = json.loads(manifest.read_text()) if manifest.exists() else {}
+    current = {str(dest): fingerprint(src) for src, dest in targets}
     changes = []
     for src, dest in targets:
         if dest.is_symlink():
@@ -92,11 +110,18 @@ def install(args, stage):
             if same(src, dest):
                 if not args.uninstall:
                     continue
-            elif not args.force or args.uninstall:
+            elif previous.get(str(dest)) != fingerprint(dest) and (not args.force or args.uninstall):
                 raise ValueError(f"preserving local changes at {dest}. Back up edits and use --force to upgrade.")
         elif args.uninstall:
             continue
         changes.append((None if args.uninstall else src, dest))
+    if args.uninstall:
+        if manifest.exists():
+            changes.append((None, manifest))
+    elif previous != current:
+        record = stage / "manifest"
+        record.write_text(json.dumps(current, sort_keys=True))
+        changes.append((record, manifest))
     config = home / "hooks.json"
     if not args.no_hooks and (config.exists() or not args.uninstall):
         if config.is_symlink():
