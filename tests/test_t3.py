@@ -2,11 +2,10 @@
 from __future__ import annotations
 
 import base64
-import hashlib
+import io
 import importlib.util
 import json
 import os
-import plistlib
 import re
 import shutil
 import subprocess
@@ -75,8 +74,8 @@ class Home(unittest.TestCase):
         with patch.object(providers, "check_gateway", side_effect=AssertionError), \
                 patch.object(setup, "ensure_token", side_effect=AssertionError), \
                 patch("subprocess.run", side_effect=AssertionError):
-            installer.publish(installer.read_manifest(), self.spec)
-            return installer.diagnose(installer.read_manifest(), self.spec, False)
+            installer.publish(installer.read_install(), self.spec)
+            return installer.diagnose(installer.read_install(), self.spec, False)
 
     def command(self, tool, *args, success=True):
         runtime = self.base / "current"
@@ -108,7 +107,7 @@ class Home(unittest.TestCase):
                 self.assertTrue((f.parent / rel).is_file(), rel)
             for md in f.parent.rglob("*.md"):
                 self.assertNotIn("~/.claude", md.read_text())
-        installer.uninstall(installer.read_manifest(), "default")
+        installer.uninstall(installer.read_install(), "default")
         self.assertEqual(json.loads(self.config.read_text()), self.initial)
         self.assertFalse(list(self.skills.iterdir()))
         self.assertFalse((self.home / ".claude").exists())
@@ -117,12 +116,12 @@ class Home(unittest.TestCase):
         current = json.loads(self.config.read_text())
         current["providerInstances"]["wb"] = setup.wb_instance(routes.profile("wb"), "existing", "file")
         write(self.config, current)
-        with patch.object(setup, "ensure_token"), patch.object(setup, "proxy_agent"):
-            installer.publish(installer.read_manifest(), routes.profile("wb"))
+        with patch.object(setup, "ensure_token"):
+            installer.publish(installer.read_install(), routes.profile("wb"))
         self.install()
-        installer.uninstall(installer.read_manifest(), "default")
+        installer.uninstall(installer.read_install(), "default")
         self.assertTrue((self.skills / "agentic-loop-t3/SKILL.md").exists())
-        installer.uninstall(installer.read_manifest(), "wb")
+        installer.uninstall(installer.read_install(), "wb")
         self.assertEqual(json.loads(self.config.read_text()), current)
 
     def test_edited_provider_preserved(self):
@@ -131,7 +130,7 @@ class Home(unittest.TestCase):
         d["providerInstances"]["opencode"]["displayName"] = "custom"
         write(self.config, d)
         with self.assertRaises(ValueError):
-            installer.uninstall(installer.read_manifest(), "default")
+            installer.uninstall(installer.read_install(), "default")
         self.assertEqual(json.loads(self.config.read_text()), d)
 
     def test_collision_and_rollback(self):
@@ -143,14 +142,14 @@ class Home(unittest.TestCase):
         real = installer.atomic
 
         def fail(path, *args):
-            if path.name == "manifest.json":
+            if path == self.config:
                 raise OSError("test interruption")
             real(path, *args)
 
         with patch.object(installer, "atomic", fail), self.assertRaises(OSError):
             self.install()
         self.assertEqual(json.loads(self.config.read_text()), self.initial)
-        self.assertFalse((self.base / "current").is_symlink())
+        self.assertFalse((self.base / "current").exists())
         self.assertFalse(list(self.skills.iterdir()))
 
     def test_missing_catalog_leaves_skills_installed(self):
@@ -300,12 +299,12 @@ class Home(unittest.TestCase):
         with patch("subprocess.run", side_effect=AssertionError), \
                 patch("socket.socket.connect", side_effect=AssertionError):
             with self.assertRaisesRegex(ValueError, "T3 session"):
-                installer.diagnose(installer.read_manifest(), self.spec, True)
+                installer.diagnose(installer.read_install(), self.spec, True)
             missing = catalogs(self.spec)["antigravity"]
             missing["auth"]["status"] = "unauthenticated"
             write(routes.t3_home() / "caches/antigravity.json", missing)
             with self.assertRaisesRegex(ValueError, "plan-reviewer, reviewer: authenticate"):
-                installer.diagnose(installer.read_manifest(), self.spec, False)
+                installer.diagnose(installer.read_install(), self.spec, False)
 
     def test_eval_timeout_retains_project_and_honors_wb(self):
         spec = importlib.util.spec_from_file_location("eval_runner", BIN / "eval.py")
@@ -332,11 +331,11 @@ class Home(unittest.TestCase):
 
     def test_clean_wb_install_and_adopt(self):
         spec = routes.profile("wb")
-        with patch.object(setup, "ensure_token"), patch.object(setup, "proxy_agent"), \
+        with patch.object(setup, "ensure_token"), \
                 patch.object(setup, "binary", return_value="/path with spaces/claude"):
-            installer.publish(installer.read_manifest(), spec)
+            installer.publish(installer.read_install(), spec)
             first = self.config.read_bytes()
-            installer.publish(installer.read_manifest(), spec)
+            installer.publish(installer.read_install(), spec)
         self.assertEqual(first, self.config.read_bytes())
         doc = json.loads(first)
         wb = doc["providerInstances"]["wb"]
@@ -351,34 +350,91 @@ class Home(unittest.TestCase):
         for key in ("core", "support"):
             t = spec["targets"][key]
             self.assertEqual(prefs[t["model"]]["autoCompactWindow"] - 33000, t["budget"])
-        installer.uninstall(installer.read_manifest(), "wb")
+        installer.uninstall(installer.read_install(), "wb")
         self.assertFalse(launcher.exists())
         self.assertEqual(json.loads(self.config.read_text())["providerInstances"], self.initial["providerInstances"])
 
-    def test_proxy_provision_hash_and_launch_agent(self):
-        path = self.home / "local proxy.mjs"
-        path.write_bytes(b"fixture")
-        tx = installer.Transaction({"settings": [], "files": {}})
-        with patch.dict(os.environ, {"WB_PROXY_SOURCE": str(path)}), \
-                patch.object(setup, "proxy_source", return_value=None), \
-                patch("subprocess.run", side_effect=AssertionError), self.assertRaisesRegex(ValueError, "build"):
-            setup.proxy_agent(tx)
-        with patch.dict(os.environ, {"WB_PROXY_SOURCE": str(path)}), \
-                patch.object(setup, "PROXY_SHA", hashlib.sha256(path.read_bytes()).hexdigest()), \
-                patch.object(setup, "binary", return_value="/fixture/node"), \
-                patch.object(setup, "proxy_source", side_effect=[None, path]), \
-                patch("subprocess.run", return_value=subprocess.CompletedProcess([], 1)) as run:
-            setup.proxy_agent(tx)
-            agent = self.home / "Library/LaunchAgents" / (setup.LABEL + ".plist")
-            plist = plistlib.loads(agent.read_bytes())
-            self.assertEqual(plist["EnvironmentVariables"]["PROXY_HOST"], "127.0.0.1")
-            self.assertEqual(plist["EnvironmentVariables"]["UPSTREAM_BASE_URL"], providers.UPSTREAM)
-            self.assertEqual(run.call_args[0][0][1], "bootstrap")
-            tx.rollback()
-            self.assertEqual(run.call_args[0][0][1], "bootout")
-            self.assertFalse(agent.exists())
+    def test_missing_prerequisites_print_profile_commands_without_install(self):
+        for flag, wanted, excluded in [([], "brew install opencode", "agc"),
+                                       (["--company", "wb"], "agc guardrail setup", "opencode")]:
+            with self.subTest(flag=flag), patch.object(installer.platform, "system", return_value="Darwin"), \
+                    patch.object(setup, "desktop_app", return_value=None), \
+                    patch.object(setup, "binary", side_effect=ValueError), \
+                    patch("subprocess.run", side_effect=AssertionError), \
+                    patch.object(sys, "argv", ["install", *flag]), \
+                    patch.object(sys, "stderr", new_callable=io.StringIO) as err, self.assertRaises(SystemExit) as stop:
+                installer.main()
+            self.assertEqual(stop.exception.code, 2)
+            self.assertIn("brew install --cask t3-code", err.getvalue())
+            self.assertIn("brew install --cask codex", err.getvalue())
+            self.assertIn(wanted, err.getvalue())
+            self.assertNotIn(excluded, err.getvalue())
+            self.assertFalse(list(self.base.iterdir()))
+            self.assertEqual(json.loads(self.config.read_text()), self.initial)
 
-    def test_upgrade_retains_previous_release_and_preserves_concurrent_changes(self):
+    def test_missing_proxy_stops_before_publish(self):
+        with patch.object(installer.platform, "system", return_value="Darwin"), \
+                patch.object(installer, "dependencies", return_value={}), \
+                patch.object(providers, "check_gateway"), patch.object(providers, "proxy_source", return_value=None), \
+                patch("subprocess.run", side_effect=AssertionError), \
+                patch.object(sys, "argv", ["install", "--company=wb"]), self.assertRaisesRegex(ValueError, "node .*proxy.mjs"):
+            installer.main()
+        self.assertFalse(list(self.base.iterdir()))
+        self.assertEqual(json.loads(self.config.read_text()), self.initial)
+
+    def test_main_installs_and_checks_without_extra_commands(self):
+        with patch.object(installer.platform, "system", return_value="Darwin"), \
+                patch.object(installer, "dependencies", return_value={}), \
+                patch.object(installer, "check_transport", side_effect=AssertionError), \
+                patch.object(installer, "smoke", side_effect=AssertionError), \
+                patch("subprocess.run", side_effect=AssertionError), patch.object(sys, "argv", ["install"]):
+            self.assertEqual(installer.main()["skills"], 6)
+            (routes.t3_home() / "caches/opencode.json").unlink()
+            with self.assertRaisesRegex(ValueError, "refresh provider"):
+                installer.main()
+
+    def test_main_wb_smoke_is_automatic_and_blocking(self):
+        with patch.object(installer.platform, "system", return_value="Darwin"), \
+                patch.object(installer, "dependencies", return_value={}), \
+                patch.object(installer, "check_transport") as check, \
+                patch.object(setup, "ensure_token"), patch.object(setup, "binary", return_value="/fixture"), \
+                patch.object(installer, "preflight", return_value={}), \
+                patch.object(installer, "catalog", return_value={}), \
+                patch.object(installer, "smoke", side_effect=ValueError("tool failed")) as smoke, \
+                patch("subprocess.run", side_effect=AssertionError), patch.object(sys, "argv", ["install", "--company", "wb"]):
+            with self.assertRaisesRegex(ValueError, "tool failed"):
+                installer.main()
+            check.assert_called_once()
+            smoke.assert_called_once_with(routes.profile("wb"))
+            smoke.side_effect = None
+            smoke.return_value = {"core": "passed", "support": "passed"}
+            self.assertTrue(installer.main()["ready"])
+
+    def test_legacy_upgrade_preserves_links_and_restores_on_failure(self):
+        initial = self.install()
+        current = self.base / "current"
+        prior = self.base / "releases" / initial["active"]
+        prior.parent.mkdir()
+        data = installer.read_install()
+        data.update(schema=1, releases=[initial["active"]])
+        write(self.base / "manifest.json", data)
+        current.rename(prior)
+        (prior / ".t3-release").write_text("")
+        current.symlink_to(prior)
+        link = self.skills / "agentic-loop-t3"
+        before = os.readlink(link)
+        with patch.object(installer.Transaction, "flush", side_effect=OSError), self.assertRaises(OSError):
+            self.install()
+        self.assertTrue(current.is_symlink())
+        self.assertTrue((link / "SKILL.md").is_file())
+        self.assertEqual(self.install(), initial)
+        self.assertFalse(current.is_symlink())
+        self.assertEqual(os.readlink(link), before)
+        self.assertTrue(prior.is_dir())
+        self.assertFalse((self.base / "manifest.json").exists())
+        self.assertEqual(set(installer.read_install()["profiles"]), {"default"})
+
+    def test_upgrade_uses_fixed_directory_and_preserves_concurrent_changes(self):
         first = self.install()
         original = installer.build
 
@@ -390,7 +446,13 @@ class Home(unittest.TestCase):
         with patch.object(installer, "build", side_effect=upgrade):
             second = self.install()
         self.assertNotEqual(first["active"], second["active"])
-        self.assertEqual(installer.read_manifest()["releases"], [first["active"], second["active"]])
+        self.assertFalse((self.base / "releases").exists())
+        self.assertFalse((self.base / "current").is_symlink())
+        self.assertEqual((self.base / "current/VERSION").read_text(), "fixture")
+        self.assertFalse((self.base / "manifest.json").exists())
+        (self.base / "current/VERSION").write_text("user edit")
+        with self.assertRaisesRegex(ValueError, "preserving modified runtime"):
+            self.install()
         tx = installer.Transaction({"settings": [], "files": {}})
         tx.patch("providerInstances", "extra", {})
         write(self.config, {"userEdit": True})
@@ -405,9 +467,9 @@ class Home(unittest.TestCase):
         fixtures["wb"]["auth"]["endpoint"] = providers.WB_URL
         for key, data in fixtures.items():
             write(routes.t3_home() / "caches" / (key + ".json"), data)
-        with patch.object(setup, "ensure_token"), patch.object(setup, "proxy_agent"), \
+        with patch.object(setup, "ensure_token"), \
                 patch.object(setup, "binary", return_value="/usr/bin/false"):
-            installer.publish(installer.read_manifest(), spec)
+            installer.publish(installer.read_install(), spec)
         with patch.object(providers, "check_gateway"), patch.object(providers, "keychain_present", return_value=True), \
                 patch.object(providers, "proxy_source", return_value=True):
             self.assertEqual(len(providers.preflight(spec)), 3)
@@ -417,7 +479,7 @@ class Home(unittest.TestCase):
 
     def test_dry_run_and_invalid_profile(self):
         with patch.object(installer.platform, "system", return_value="Darwin"), \
-                patch.object(installer, "dependencies", return_value=["opencode"]), \
+                patch.object(installer, "dependencies", return_value={"opencode": "brew install opencode"}), \
                 patch("subprocess.run", side_effect=AssertionError), \
                 patch.object(sys, "argv", ["install", "--dry-run"]):
             self.assertEqual(installer.main()["profile"], "default")

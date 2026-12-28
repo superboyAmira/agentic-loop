@@ -44,7 +44,10 @@ def digest(root):
         require(not file.is_symlink(), "unexpected symlink in package")
         if file.is_file():
             h.update(str(file.relative_to(root)).encode() + b"\0")
-            h.update(hashlib.sha256(file.read_bytes()).digest())
+            # The installation record contains this digest. Hash the empty
+            # marker here, as in the original versioned packages.
+            content = b"" if file == root / ".t3-release" else file.read_bytes()
+            h.update(hashlib.sha256(content).digest())
     return h.hexdigest()
 
 

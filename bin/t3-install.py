@@ -12,11 +12,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from contextlib import ExitStack
+from copy import deepcopy
 from pathlib import Path
 
-from t3_providers import check_gateway, codex_home, context_policy, preflight, smoke
+from t3_providers import check_transport, codex_home, context_policy, preflight, smoke
 from t3_routing import catalog, profile, require, runtime_home, t3_home
-from t3_setup import LABEL, configure, dependencies, provision
+from t3_setup import LABEL, configure, dependencies
 from t3_skills import ENTRIES, build, digest, entry_name
 
 
@@ -35,20 +37,26 @@ def atomic(path, data, mode=0o600):
         Path(f.name).unlink(missing_ok=True)
 
 
-def link(path, target):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=path.parent) as folder:
-        temp = Path(folder) / "link"
-        temp.symlink_to(target)
-        os.replace(temp, path)
-
-
-def read_manifest():
-    file = runtime_home() / "manifest.json"
-    if not file.exists():
-        return {"schema": 1, "profiles": {}, "releases": []}
-    data = json.loads(file.read_text())
-    require(data["schema"] == 1 and data["t3Home"] == str(t3_home()), "T3 home or manifest changed")
+def read_install():
+    base = runtime_home()
+    current = base / "current"
+    if current.is_symlink():
+        # Migrate the original installer without following arbitrary links.
+        data = json.loads((base / "manifest.json").read_text())
+        require(data["schema"] == 1 and data["active"] in data["releases"] and
+                len(data["active"]) == 64 and all(c in "0123456789abcdef" for c in data["active"]) and
+                os.readlink(current) == str(base / "releases" / data["active"]) and
+                not (base / "releases").is_symlink() and not (base / "releases" / data["active"]).is_symlink(),
+                "unknown runtime link")
+    elif current.exists():
+        marker = current / ".t3-release"
+        require(marker.is_file() and not marker.is_symlink(), "unmanaged runtime directory")
+        data = json.loads(marker.read_text())
+    else:
+        return {"profiles": {}}
+    require(data["t3Home"] == str(t3_home()) and data["skills"] == str(codex_home() / "skills"),
+            "T3 or Codex home changed")
+    require(digest(current) == data["active"], "preserving modified runtime")
     return data
 
 
@@ -57,7 +65,7 @@ class Transaction:
 
     def __init__(self, owned):
         self.owned = owned
-        self.undo = []
+        self.undo = ExitStack()
         self.path = t3_home() / "userdata/settings.json"
         require(not self.path.is_symlink(), "refusing to replace linked T3 settings")
         self.initial = self.path.read_bytes()
@@ -71,7 +79,7 @@ class Transaction:
                     "preserving different file: " + str(path))
             return
         atomic(path, data, mode)
-        self.undo.append(lambda: path.unlink(missing_ok=True))
+        self.undo.callback(path.unlink, missing_ok=True)
         self.owned["files"][str(path)] = checksum(data)
 
     def patch(self, section, name, value):
@@ -88,11 +96,7 @@ class Transaction:
         require(self.path.read_bytes() == self.initial, "concurrent settings change, retry")
         data = (json.dumps(self.doc, indent=2, ensure_ascii=False) + "\n").encode()
         atomic(self.path, data)
-        self.undo.append(lambda: atomic(self.path, self.initial) if self.path.read_bytes() == data else None)
-
-    def rollback(self):
-        for operation in reversed(self.undo):
-            operation()
+        self.undo.callback(lambda: atomic(self.path, self.initial) if self.path.read_bytes() == data else None)
 
 
 def check_links(skills, current, installed):
@@ -107,50 +111,39 @@ def check_links(skills, current, installed):
 
 def publish(data, spec):
     base = runtime_home()
-    company = spec["company"]
     current = base / "current"
     skills = codex_home() / "skills"
-    require(str(skills) == data.get("skills", str(skills)), "Codex home changed")
     check_links(skills, current, bool(data["profiles"]))
-    releases = base / "releases"
-    releases.mkdir(exist_ok=True)
-    require(not releases.is_symlink(), "unsafe releases directory")
-    previous = os.readlink(current) if current.is_symlink() else None
-    require(not current.exists() or previous is not None, "unmanaged current directory")
-    if previous:
-        require(previous == str(releases / data["active"]), "modified runtime link")
-    owned = data["profiles"].setdefault(company, {"files": {}, "settings": []})
-    tx = Transaction(owned)
-    try:
-        with tempfile.TemporaryDirectory(dir=base) as folder:
-            stage = Path(folder) / "stage"
-            stage.mkdir()
-            version = build(stage)
-            target = releases / version
-            if target.exists():
-                require(not target.is_symlink() and digest(target) == version, "modified runtime, preserving it")
-            else:
-                stage.rename(target)
-                tx.undo.append(lambda: shutil.rmtree(target))
+    profiles = deepcopy(data["profiles"])
+    tx = Transaction(profiles.setdefault(spec["company"], {"files": {}, "settings": []}))
+    with tempfile.TemporaryDirectory(dir=base) as folder, tx.undo:
+        stage = Path(folder) / "stage"
+        stage.mkdir()
+        version = build(stage)
         configure(spec, tx)
-        if previous != str(target):
-            link(current, target)
-            tx.undo.append(lambda: link(current, previous) if previous else current.unlink())
+        record = dict(profiles=profiles, skills=str(skills), t3Home=str(t3_home()), active=version)
+        if record != data:
+            atomic(stage / ".t3-release", json.dumps(record).encode())
+            if current.exists():
+                old = Path(folder) / "previous"
+                current.rename(old)
+                tx.undo.callback(old.rename, current)
+            stage.rename(current)
+            tx.undo.callback(current.rename, stage)
+        skills.mkdir(parents=True, exist_ok=True)
         for name in ENTRIES:
             slug = entry_name(name)
             dest = skills / slug
             if not dest.is_symlink():
-                dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.symlink_to(current / "entries" / slug)
-                tx.undo.append(lambda d=dest: d.unlink())
+                tx.undo.callback(dest.unlink)
         tx.flush()
-        if version not in data["releases"]:
-            data["releases"].append(version)
-        data.update(skills=str(skills), active=version, t3Home=str(t3_home()))
-        atomic(base / "manifest.json", json.dumps(data, indent=2).encode())
-    except BaseException:
-        tx.rollback()
-        raise
+        if "releases" in data:
+            # Leave pre-upgrade snapshots intact, outside the active install.
+            backup = base / "releases/manifest.json"
+            require(not backup.exists() and not backup.is_symlink(), "legacy backup already exists")
+            (base / "manifest.json").rename(backup)
+        tx.undo.pop_all()
 
 
 def uninstall(data, company):
@@ -158,8 +151,8 @@ def uninstall(data, company):
         return
     base = runtime_home()
     current = base / "current"
-    skills = Path(data["skills"])
-    require(skills == codex_home() / "skills", "Codex home changed")
+    skills = codex_home() / "skills"
+    require(not current.is_symlink(), "run the installer once to migrate the legacy layout")
     check_links(skills, current, True)
     owned = data["profiles"].pop(company)
     tx = Transaction(owned)
@@ -175,27 +168,17 @@ def uninstall(data, company):
         require((path == agent or path.parent == base / "wb") and not path.is_symlink()
                 and (not path.exists() or checksum(path.read_bytes()) == fingerprint),
                 "preserving modified file: " + filename)
-    if not data["profiles"]:
-        require(current.is_symlink() and os.readlink(current) == str(base / "releases" / data["active"]),
-                "modified runtime link")
-        for version in data["releases"]:
-            folder = base / "releases" / version
-            require(len(version) == 64 and not folder.is_symlink() and digest(folder) == version,
-                    "preserving modified release")
     tx.flush()
     if str(agent) in owned["files"] and agent.exists():
         subprocess.run(["launchctl", "bootout", "gui/" + str(os.getuid()), str(agent)], capture_output=True)
     for filename in owned["files"]:
         Path(filename).unlink(missing_ok=True)
     if data["profiles"]:
-        atomic(base / "manifest.json", json.dumps(data, indent=2).encode())
+        atomic(current / ".t3-release", json.dumps(data).encode())
         return
     for name in ENTRIES:
         (skills / entry_name(name)).unlink(missing_ok=True)
-    current.unlink()
-    for version in data["releases"]:
-        shutil.rmtree(base / "releases" / version)
-    (base / "manifest.json").unlink()
+    shutil.rmtree(current)
 
 
 def diagnose(data, spec, live):
@@ -203,7 +186,6 @@ def diagnose(data, spec, live):
     current = runtime_home() / "current"
     skills = Path(data["skills"])
     check_links(skills, current, True)
-    require(skills == codex_home() / "skills" and digest(current) == data["active"], "runtime drift")
     require(profile(spec["company"], current)["revision"] == spec["revision"], "reinstall updated maps")
     names = [entry_name(n) for n in ENTRIES]
     require(all((skills / name / "SKILL.md").is_file() for name in names), "missing skill links")
@@ -223,7 +205,8 @@ def diagnose(data, spec, live):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--company", choices=["wb"], default="default")
+    parser.add_argument("--company", choices=["wb"], default="default",
+                        help="check AGC and run synthetic WB worker tests during installation")
     modes = parser.add_mutually_exclusive_group()
     for flag in ("dry-run", "doctor", "uninstall"):
         modes.add_argument("--" + flag, action="store_true")
@@ -234,32 +217,40 @@ def main():
     spec = profile(args.company)
     base = runtime_home()
     require(platform.system() == "Darwin", "T3 installer supports macOS only")
-    if args.dry_run:
-        data = read_manifest()
-        initialized = (t3_home() / "userdata/settings.json").is_file()
-        home = codex_home() if initialized else Path(os.getenv("CODEX_HOME") or "~/.codex").expanduser()
-        skills = home / "skills"
-        check_links(skills, base / "current", bool(data["profiles"]))
-        return {"dryRun": True, "missing": dependencies(args.company), "runtime": str(base),
-                "firstLaunchRequired": not initialized, "architecture": platform.machine(),
-                "pythonRequired": "3.11+" if args.company == "wb" else "3.8+",
-                "skills": str(skills), "entries": [entry_name(n) for n in ENTRIES],
-                "profile": args.company, "roles": spec["roles"], "targets": spec["targets"]}
-    if args.doctor:
-        return diagnose(read_manifest(), spec, args.smoke)
+    require(platform.machine() in ("arm64", "x86_64"), "unsupported Mac architecture")
     require(not base.is_symlink(), "refuse symlinked runtime home")
+    if not args.uninstall:
+        missing = dependencies(args.company)
+        if args.dry_run:
+            return {"dryRun": True, "missing": missing, "runtime": str(base / "current"),
+                    "profile": args.company, "entries": [entry_name(n) for n in ENTRIES]}
+        if missing:
+            print("Missing prerequisites. Install them and repeat the same command:", file=sys.stderr)
+            for name, command in missing.items():
+                print("  " + name + "  " + command, file=sys.stderr)
+            if "agc" in missing:
+                print("  Connect Codex with agc guardrail setup --zone kz --host codex", file=sys.stderr)
+            if any(cmd.startswith("brew ") for cmd in missing.values()):
+                print("  Homebrew installation instructions at https://brew.sh", file=sys.stderr)
+            sys.exit(2)
+        require((t3_home() / "userdata/settings.json").is_file(),
+                "open T3 Code once, finish provider sign-in and rerun the installer")
+    if args.doctor:
+        return diagnose(read_install(), spec, args.smoke)
+    if args.company == "wb" and not args.uninstall:
+        check_transport()
     base.mkdir(parents=True, exist_ok=True, mode=0o700)
     with (base / "install.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        data = read_manifest()
+        data = read_install()
         if args.uninstall:
             uninstall(data, args.company)
             return {"removed": args.company}
-        provision(args.company, dependencies(args.company))
-        if args.company == "wb":
-            check_gateway()
         publish(data, spec)
-        return diagnose(data, spec, False)
+        verified = diagnose(read_install(), spec, args.company == "wb")
+        return {"ready": True, "profile": args.company, "skills": len(verified["installed"]),
+                "routes": list(verified["routes"]), "checks": verified.get("smoke", "local catalogs"),
+                "next": "$agentic-loop-t3 full" + (" --company wb" if args.company == "wb" else "")}
 
 
 if __name__ == "__main__":
@@ -267,9 +258,5 @@ if __name__ == "__main__":
         print(json.dumps(main(), indent=2))
     except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as exc:
         problem = str(exc) if type(exc) is ValueError else type(exc).__name__
-        deployed = runtime_home() / "current/entries"
-        print(json.dumps({"ready": False, "problem": problem,
-                          "stagedSkills": [entry_name(n) for n in ENTRIES
-                                           if (deployed / entry_name(n) / "SKILL.md").is_file()],
-                          "recovery": "Check provider sign-in and refresh T3, then repeat with the same profile."}))
+        print("T3 setup failed. " + problem, file=sys.stderr)
         sys.exit(2)

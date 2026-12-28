@@ -1,4 +1,4 @@
-"""Local provider preflight and explicit, synthetic WB smoke checks."""
+"""Local provider preflight and synthetic WB installation checks."""
 from __future__ import annotations
 
 import base64
@@ -75,7 +75,7 @@ def check_gateway():
         e["name"] in ("OPENAI_BASE_URL", "CODEX_HOME", "CODEX_CONFIG") for e in instance.get("environment", [])),
         "resolve custom Codex environment before WB use")
     path = codex_home() / "config.toml"
-    require(path.is_file(), "configure AGC for Codex")
+    require(path.is_file(), "configure AGC for Codex with agc guardrail setup --zone kz --host codex")
     try:
         cfg = tomllib.loads(path.read_text())
         provider = cfg["model_providers"]["agc_guardrail"]
@@ -83,18 +83,18 @@ def check_gateway():
         part = headers["x-keycloak-token"].split(".")[1]
         expires = json.loads(base64.urlsafe_b64decode(part + "==="))["exp"]
     except (KeyError, IndexError, TypeError, ValueError):
-        raise ValueError("invalid AGC configuration or token") from None
+        raise ValueError("check agc guardrail status and run agc guardrail setup --zone kz --host codex") from None
     require(cfg.get("model_provider") == "agc_guardrail" and not cfg.get("profile") and
             provider.get("base_url", "").rstrip("/") == GATEWAY + "/chatgpt/backend-api/codex" and
             provider.get("wire_api") == "responses" and headers.get("x-guardrails-zone") == "kz",
             "expected AGC Codex route in zone kz")
     require(isinstance(expires, (float, int)) and expires > time.time() + 30,
-            "renew AGC token and restart the provider session")
+            "renew AGC with agc guardrail login and restart the provider session")
     data = json.loads(output([binary("agc"), "guardrail", "status", "--json"], 25))
     require(data.get("url") == GATEWAY and data.get("filter_reachable") and
             data.get("login", {}).get("logged_in") and data.get("refresh_job") == "installed" and
             any(a.get("agent") == "codex" for a in data.get("agents", [])),
-            "AGC not ready: check login, Codex connection and refresh job")
+            "AGC not ready: check agc guardrail status and renew with agc guardrail login")
     require(catalog("codex").get("auth", {}).get("endpoint", "").rstrip("/") == "https://aigateway.wb.ru",
             "refresh T3 Codex: gateway endpoint not confirmed")
 
@@ -134,9 +134,13 @@ def keychain_present():
                           capture_output=True, timeout=10).returncode == 0
 
 
-def check_wb(spec):
+def check_transport():
     check_gateway()
-    require(proxy_source(), "start the WB proxy on loopback port 8787")
+    require(proxy_source(), 'start the approved WB proxy with node "$HOME/claude-wb-proxy/proxy.mjs" on loopback port 8787')
+
+
+def check_wb(spec):
+    check_transport()
     wb = settings().get("providerInstances", {}).get("wb", {})
     env = {item["name"]: item["value"] for item in wb.get("environment", [])}
     require(wb.get("driver") == "claudeAgent" and wb.get("enabled", True) and
@@ -189,7 +193,6 @@ def context_policy(spec):
 
 def smoke(spec):
     """Use configured clients with no inherited project files, hooks or real tools."""
-    preflight(spec)
     require(spec["company"] == "wb", "use a T3 session for standard provider validation")
     wb = check_wb(spec)
     cfg = wb["config"]

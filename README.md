@@ -13,14 +13,15 @@ wires itself up.
 
 ## T3 Code on macOS
 
-For a corporate Mac, check the gateway before starting a new thread.
+On a corporate Mac, install and verify the WB profile with one command.
 
 ```bash
 ./install-t3.sh --company wb
-./install-t3.sh --doctor --company wb --smoke
 ```
 
-In a fresh T3 thread, run `$agentic-loop-t3 full --company wb`. Resume with
+The installer lists missing dependencies with install commands, checks the gateway
+and runs a synthetic text and tool test on each WB worker. Once ready,
+open a fresh T3 thread and run `$agentic-loop-t3 full --company wb`. Resume with
 `$agentic-loop-t3 resume --company wb`. The separate installer adds six skills
 and keeps the existing Claude installation intact.
 

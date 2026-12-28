@@ -1,22 +1,15 @@
-"""macOS provisioning. Shared dependencies are never uninstalled by this pack."""
+"""Check macOS prerequisites and set up only the selected T3 providers."""
 from __future__ import annotations
 
 import getpass
-import hashlib
 import json
-import os
-import platform
-import plistlib
 import re
 import shlex
 import subprocess
 import sys
-import tempfile
-import time
 from pathlib import Path
 
-from t3_providers import (ACCOUNT, PROXY_SHA, SERVICE, UPSTREAM, WB_URL, binary, keychain_present,
-                          output, proxy_source, settings)
+from t3_providers import ACCOUNT, SERVICE, WB_URL, binary, keychain_present, output
 from t3_routing import require, runtime_home, t3_home
 
 LABEL = "local.agentic-loop.wb-proxy"
@@ -32,52 +25,33 @@ def desktop_app():
 
 
 def dependencies(company):
-    result = {"t3": "t3-code-cli", "codex": "codex"}
+    """Return actionable instructions. Never install software or start a login."""
+    missing = {}
+    programs = {"git": "git", "t3": "--cask t3-code-cli", "codex": "--cask codex"}
     if company == "wb":
-        result.update(claude="claude-code", node="node", agc="agc")
+        programs.update(claude="--cask claude-code", node="node")
+        if sys.version_info < (3, 11):
+            missing["Python 3.11+"] = "brew install python (use the installed python3 on PATH)"
     else:
-        result.update(agy="antigravity-cli", opencode="opencode")
-    missing = [] if desktop_app() else ["t3-code"]
-    for program, package in result.items():
+        programs.update(agy="--cask antigravity-cli", opencode="opencode")
+    if not desktop_app():
+        missing["T3 Code"] = "brew install --cask t3-code"
+    for program, package in programs.items():
         try:
-            binary(program)
+            path = binary(program)
         except ValueError:
-            missing.append(package)
+            missing[program] = "brew install " + package
+            continue
+        if program == "node":
+            version = output([path, "--version"]).lstrip("v").split(".")[0]
+            if not version.isdigit() or int(version) < 18:
+                missing["Node 18+"] = "brew upgrade node"
+    if company == "wb":
+        try:
+            binary("agc")
+        except ValueError:
+            missing["agc"] = "curl -fsSL " + AGC_INSTALL + " | bash"
     return missing
-
-
-def provision(company, missing):
-    require(platform.machine() in ("arm64", "x86_64"), "unsupported Mac architecture")
-    if company == "wb":
-        require(sys.version_info >= (3, 11), "install Python 3.11+ for WB gateway preflight")
-    for package in missing:
-        if package == "agc":
-            with tempfile.TemporaryDirectory() as tmp:
-                installer = Path(tmp) / "agc.sh"
-                subprocess.run(["/usr/bin/curl", "--proto", "=https", "--proto-redir", "=https",
-                                "-fsSL", AGC_INSTALL, "-o", str(installer)], check=True)
-                subprocess.run(["/bin/bash", str(installer)], check=True)
-        else:
-            flags = [] if package in ("node", "opencode") else ["--cask"]
-            subprocess.run([binary("brew"), "install", *flags, package], check=True)
-    if company == "wb":
-        version = output([binary("node"), "--version"])
-        require(int(version.lstrip("v").split(".")[0]) >= 18, "WB requires Node 18+")
-        status = subprocess.run([binary("agc"), "guardrail", "status", "--json"],
-                                capture_output=True, timeout=30)
-        if status.returncode and (Path.home() / ".config/agent-connect/guardrail-host.json").exists():
-            raise ValueError("AGC status failed, restore gateway access and retry")
-        data = json.loads(status.stdout) if not status.returncode else {}
-        if not any(a.get("agent") == "codex" for a in data.get("agents", [])):
-            subprocess.run([binary("agc"), "guardrail", "setup", "--zone", "kz", "--host", "codex"],
-                           check=True)
-        elif not data.get("login", {}).get("logged_in"):
-            subprocess.run([binary("agc"), "guardrail", "login"], check=True)
-    if not (t3_home() / "userdata/settings.json").exists():
-        app = desktop_app()
-        if app:
-            subprocess.run(["/usr/bin/open", str(app)], check=True)
-        raise ValueError("finish T3 first launch and sign-in, then repeat this command")
 
 
 def ensure_token():
@@ -116,50 +90,10 @@ def wb_instance(spec, launcher, preferences):
                             customModels=models + spec["manual"]))
 
 
-def proxy_agent(tx):
-    if proxy_source():
-        return
-    location = os.environ.get("WB_PROXY_SOURCE", "~/claude-wb-proxy/proxy.mjs")
-    if location.startswith("https://"):
-        with tempfile.TemporaryDirectory() as tmp:
-            source = Path(tmp) / "proxy.mjs"
-            subprocess.run(["/usr/bin/curl", "--proto", "=https", "--proto-redir", "=https",
-                            "-fsSL", location, "-o", str(source)], check=True)
-            code = source.read_bytes()
-    else:
-        source = Path(location).expanduser()
-        require(source.is_file(), "provide approved proxy.mjs via WB_PROXY_SOURCE (local path or HTTPS)")
-        code = source.read_bytes()
-    require(hashlib.sha256(code).hexdigest() == PROXY_SHA, "unsupported WB proxy build")
-    directory = runtime_home() / "wb"
-    proxy = directory / "proxy.mjs"
-    tx.file(proxy, code)
-    agent = Path.home() / "Library/LaunchAgents" / (LABEL + ".plist")
-    managed = str(agent) in tx.owned["files"] and agent.is_file()
-    plist = dict(Label=LABEL, ProgramArguments=[binary("node"), str(proxy)], RunAtLoad=True,
-                 WorkingDirectory=str(directory), KeepAlive=True, ThrottleInterval=10,
-                 EnvironmentVariables={"PROXY_HOST": "127.0.0.1", "PROXY_PORT": "8787",
-                                       "UPSTREAM_BASE_URL": UPSTREAM, "QUIET": "1"})
-    tx.file(agent, plistlib.dumps(plist))
-    domain = "gui/" + str(os.getuid())
-    if subprocess.run(["launchctl", "print", domain + "/" + LABEL], capture_output=True).returncode:
-        subprocess.run(["launchctl", "bootstrap", domain, str(agent)], check=True)
-        tx.undo.append(lambda: subprocess.run(["launchctl", "bootout", domain, str(agent)], capture_output=True))
-    else:
-        require(managed, "LaunchAgent label already in use")
-        subprocess.run(["launchctl", "kickstart", domain + "/" + LABEL], check=True)
-    for _ in range(30):
-        time.sleep(0.2)
-        if proxy_source():
-            return
-    raise ValueError("WB LaunchAgent did not become ready")
-
-
 def configure(spec, tx):
-    doc = settings()
+    doc = tx.doc
     providers = doc.setdefault("providerInstances", {})
     if spec["company"] == "wb":
-        proxy_agent(tx)
         ensure_token()
         existing = providers.get("wb")
         if existing:

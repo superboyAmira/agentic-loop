@@ -14,8 +14,8 @@ from t3_routing import ROOT, profile, require, resolve, runtime_home
 
 
 def installed(company):
-    manifest = runtime_home() / "manifest.json"
-    require(manifest.is_file() and company in json.loads(manifest.read_text())["profiles"],
+    record = runtime_home() / "current/.t3-release"
+    require(record.is_file() and company in json.loads(record.read_text())["profiles"],
             "install the requested T3 profile before running it")
 
 
