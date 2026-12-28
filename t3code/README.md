@@ -71,7 +71,23 @@ The T3 ledger is under `.llm/telemetry/t3/`. Existing Claude ledgers remain inta
 T3 has no common live tool hook for every provider. Children receive the progress
 rules in their briefs. When counts are reported, record them with `t3-record`.
 A child reporting 200 or more tool calls requires a partial handoff and parent review.
- A red or stale gate blocks reviews, documentation and final completion. Re-run verification after repairs. Never edit `.llm/loop-state.json` manually. Publication requires separate permission.
+A red or stale gate blocks reviews, documentation and final completion. Re-run verification after repairs. Never edit `.llm/loop-state.json` manually. Publication requires separate permission.
+
+### Stage reports in chat
+
+The parent posts a compact message after each step, including 4.5 and each review.
+It includes elapsed time, verification status, agent counts, reported child usage,
+any review decisions and the next action. Step 4 also gets a cumulative update per
+verified batch. The final answer repeats the stage summaries so they remain visible
+when T3 collapses intermediate messages. Only the parent can post these messages.
+
+From the project root, retrieve a saved summary or inspect the current step without
+closing it. Omit `--step 4` for the current step. Child tokens exclude the parent.
+If any child lacks complete usage data, the total is shown as `n/a`.
+
+```sh
+python3 "$HOME/Library/Application Support/agentic-loop/t3/current/hooks/telemetry-report.py" report --step 4
+```
 
 ### Effort and context
 

@@ -221,7 +221,11 @@ def cmd_step(args, root: Path) -> int:
             })
     entry = steps.setdefault(args.id, {})
     if args.status == "in_progress":
-        entry["started"] = time.time()
+        resuming = ("t3" in st and st["current_step"] == args.id
+                    and entry.get("status") in ("in_progress", "blocked"))
+        if not resuming or "started" not in entry:
+            entry["started"] = time.time()
+        entry.pop("summary", None)
     entry["status"] = args.status
     entry["at"] = now_iso()
     if args.note:
@@ -236,12 +240,17 @@ def cmd_step(args, root: Path) -> int:
         from _workflow import checkpoint, report
         if args.goal:
             st["goal"] = args.goal
-        report(root, st, args.id, args.note)
+        line = report(root, st, args.id, args.note)
+        if "t3" in st:
+            entry["summary"] = line
         checkpoint(root, st, next_step(st))
     save(root, st)
     if args.cmd == "start":
         append_ledger_event(root, {"type": "mark", "label": "Step " + args.id + " · " + STEP_NAMES[args.id]})
     if args.cmd == "finish":
+        if "t3" in st:
+            print("Send this stage report in chat now, with your decision and next action.")
+        print(line)
         return 0
     suffix = f" (reset downstream steps: {', '.join(cleared)})" if cleared else ""
     print(f"step {args.id} · {STEP_NAMES[args.id]} -> {args.status}{suffix}")
@@ -420,9 +429,15 @@ def cmd_done(args, root: Path) -> int:
     if "t3" in st:
         import t3_dispatch
         t3_dispatch.ensure_resolved(st)
+        current = st["current_step"]
+        if st["steps"].get(current, {}).get("status") == "in_progress":
+            sys.exit(f"finish step {current} with --note and send its chat report before handoff")
     _set_status(root, "done", None)
     print("loop marked done")
     _record_skill_analytics(root, "done", verbose=True)
+    if "t3" in st:
+        import t3_report
+        t3_report.recap(st)
     return 0
 
 
@@ -547,6 +562,10 @@ def main() -> int:
     sub.add_parser("limits").set_defaults(fn=cmd_limits)
 
     args = ap.parse_args()
+    if client() == "t3" and args.cmd == "step" and args.status == "done":
+        # Older conversations may still use this spelling after a resume.
+        args.cmd, args.fn, args.goal = "finish", cmd_phase, None
+        args.note = args.note or "Parent closed this step without a decision note."
     root = project_root(Path(args.root) if args.root else None)
     try:
         if args.cmd in ("show", "limits"):

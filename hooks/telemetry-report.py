@@ -316,6 +316,23 @@ def cmd_mark(args):
 
 
 def cmd_report(args):
+    if (HERE / "t3_report.py").is_file():
+        from _common import check_owner, project_root, read_json
+        from _workflow import stage_summary
+        root = project_root()
+        state = read_json(root / ".llm/loop-state.json", {})
+        if "t3" not in state:
+            sys.exit("No T3 run in this project")
+        check_owner(state)
+        step = args.step or state.get("current_step")
+        entry = state["steps"].get(step, {})
+        if entry.get("summary"):
+            print(entry["summary"])
+        elif step == state.get("current_step") and entry.get("started") and entry["status"] in ("in_progress", "blocked"):
+            print(stage_summary(root, state, step)[0])
+        else:
+            sys.exit(f"No recorded telemetry for T3 step {step}")
+        return 0
     d, evt, sess = ledger_paths()
     events = read_events(evt)
     if (HERE / "cursor_report.py").is_file():

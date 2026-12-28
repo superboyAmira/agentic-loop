@@ -139,26 +139,30 @@ def checkpoint(root, state, next_step):
     write_json(root / ".llm/verify/checkpoint.json", doc)
 
 
-def report(root, state, step, note):
+def stage_summary(root, state, step):
     from _analytics import _load_reporter
     rep = _load_reporter()
     folder = resolve_dir(root)
     events = rep.read_events(folder / "events.jsonl")
     since = state["steps"][step].get("started", time.time())
     window = [e for e in events if e.get("ts", 0) >= since]
-    findings = [e for e in window if e.get("type") == "findings"]
+    findings = [e for e in window if e.get("type") == "findings"
+                and ("t3" not in state or e.get("step") == step)]
     gates = [e for e in window if e.get("type") == "verify"]
-    children = [e for e in window if e.get("type") == "t3_child"]
     metrics = {"seconds": round(time.time() - since, 1), "verify_runs": len(gates),
                "red": sum(e["status"] != "pass" for e in gates),
                "reviews": len(findings), "accepted": sum(e["accepted"] for e in findings),
                "rejected": sum(e["rejected"] for e in findings),
                "alerts": sum(bool(e.get("alerts")) for e in window)}
+    last = read_json(root / ".llm/verify/last.json", {})
+    gate = last.get("status", "unknown")
+    if gate == "pass" and any(last.get(k) != value for k, value in verification_key(
+            root, read_json(root / ".llm/verify.json", {})).items()):
+        gate = "stale"
     if "t3" in state:
-        metrics.update(children=len(children), failures=sum(e["status"] != "done" for e in children))
-        usage = [e.get(k) for e in children for k in ("inputTokens", "outputTokens")]
-        metrics["child_tokens"] = sum(usage) if usage and None not in usage else None
-    elif "cursor" in state:
+        import t3_report
+        return t3_report.stage_line(state, step, window, gate, metrics), metrics
+    if "cursor" in state:
         import cursor_report
         agg = cursor_report.aggregate(window)
         metrics.update(children=len(agg["subagents"]), tools=sum(agg["tools"].values()),
@@ -172,11 +176,6 @@ def report(root, state, step, note):
                            parent_tokens=rep.total_in(parent) + parent["out"] if rep.total_in(parent) else None,
                            child_tokens=sub["in"] + sub["out"] if sub["in"] else None)
     step_name = STEP_NAMES[step]
-    last = read_json(root / ".llm/verify/last.json", {})
-    gate = last.get("status", "unknown")
-    if gate == "pass" and any(last.get(k) != value for k, value in verification_key(
-            root, read_json(root / ".llm/verify.json", {})).items()):
-        gate = "stale"
     line = (f"Step {step} · {step_name} · {metrics['seconds']}s · verify {gate} · "
             f"{metrics['accepted']} accepted / {metrics['rejected']} rejected")
     if metrics.get("children") is not None:
@@ -185,6 +184,11 @@ def report(root, state, step, note):
         line += f" · context {metrics['context']:,}"
     if metrics.get("context", 0) and metrics["context"] >= state["limits"]["context_warn_tokens"]:
         line += " · checkpoint and resume in fresh context"
+    return line, metrics
+
+
+def report(root, state, step, note):
+    line, metrics = stage_summary(root, state, step)
     session = root / "docs/agentic" / state["session"]
     if (session.resolve() != session or root not in session.parents
             or session.parent != root / "docs/agentic" or session.name in (".", "..")):
@@ -198,4 +202,4 @@ def report(root, state, step, note):
         with dest.open("a") as f:
             f.write("\n" + text + "\n")
     append_ledger_event(root, dict(type="finished", step=step, metrics=metrics))
-    print(line)
+    return line

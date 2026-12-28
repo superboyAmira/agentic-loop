@@ -55,5 +55,10 @@ def render(out_dir, host, slug, state_command, resume, profile_note):
                   "Read [the execution contract](references/dispatch.md) before proceeding. "
                   "Follow [loop limits](references/limits.md). Inherit an active run's profile. "
                   "For standalone use, initialize once with the user's entry and profile.\n")
+        if host == "t3code":
+            header += ("\n**Required chat telemetry.** After every numbered step, including 4.5, "
+                       "run `finish N --note` with your verdict. Immediately send the stage summary "
+                       "and next action in a visible assistant message before advancing or waiting. "
+                       "Include the stage recap in the final answer. Tool output alone is insufficient.\n")
         body = phases[name].replace("{{entry}}", slug).replace("{{profile}}", profile_note)
         (out / "SKILL.md").write_text(header + body)

@@ -104,6 +104,10 @@ class Home(unittest.TestCase):
         for name in report["installed"]:
             f = self.skills / name / "SKILL.md"
             self.assertIn("name: " + name, f.read_text())
+            self.assertIn("visible assistant message", f.read_text())
+            contract = (f.parent / "references/dispatch.md").read_text()
+            self.assertIn("report --step N", contract)
+            self.assertIn("recap", contract)
             for rel in re.findall(r"\]\((.*?)\)", f.read_text()):
                 self.assertTrue((f.parent / rel).is_file(), rel)
             for md in f.parent.rglob("*.md"):
@@ -322,6 +326,60 @@ class Home(unittest.TestCase):
         self.state("t3-dispatch", "first", "implementer", success=False)
         (routes.t3_home() / "caches/opencode.json").unlink()
         self.state("t3-resume", *self.parent, success=False)
+
+    def test_chat_telemetry_across_pause_legacy_finish_and_handoff(self):
+        self.init()
+        write(self.project / ".llm/verify.json", {"steps": [{"name": "test", "cmd": "true"}]})
+        self.state("start", "4")
+        self.state("t3-dispatch", "job", "implementer")
+        self.assertIn("1 pending", self.command("telemetry-report", "report"))
+        self.state("t3-record", "job", "done", "--task-id", "abc",
+                   "--input-tokens", "120", "--output-tokens", "30")
+        self.state("step", "4", "done", success=False)
+        self.command("verify-gate", "run", "--label", "4")
+        self.state("done", success=False)
+        before = self.state("show", "--json")
+        active = self.command("telemetry-report", "report", "--step", "4")
+        self.assertIn("in_progress", active)
+        self.assertIn("child tokens 150", active)
+        self.assertEqual(self.state("show", "--json"), before)
+        self.state("await", "continue?")
+        self.assertIn("awaiting_user", self.command("telemetry-report", "report"))
+        self.state("start", "4")
+        output = self.state("step", "4", "done", "--note", "accepted batch")
+        self.assertIn("in chat now", output)
+        line = output.splitlines()[-1]
+        self.assertIn("child tokens 150", line)
+        self.assertIn("verify pass", line)
+        session = self.project / "docs/agentic/fixture"
+        for name in ("telemetry.md", "progress.md"):
+            self.assertIn(line, (session / name).read_text())
+        checkpoint = json.loads((self.project / ".llm/verify/checkpoint.json").read_text())
+        self.assertEqual(checkpoint["decisions"]["4"], "accepted batch")
+        self.state("start", "4.5")
+        self.assertEqual(self.command("telemetry-report", "report", "--step", "4").strip(), line)
+        self.command("telemetry-report", "report", "--step", "7", success=False)
+        gate = self.state("finish", "4.5", "--note", "verified").splitlines()[-1]
+        self.assertIn("Step 4.5", gate)
+        self.assertNotIn("child tokens", gate)
+        self.assertIn(line + "\n" + gate, self.state("done"))
+
+    def test_review_telemetry_counts_and_unknown_usage(self):
+        self.init()
+        write(self.project / ".llm/verify.json", {"steps": [{"name": "test", "cmd": "true"}]})
+        self.command("verify-gate", "run")
+        self.state("start", "8")
+        self.state("t3-dispatch", "review", "quality")
+        self.state("t3-record", "review", "done", "--task-id", "abc", "--input-tokens", "120")
+        self.command("telemetry-report", "findings", "--step", "8", "--reviewer", "quality",
+                     "--total", "3", "--accepted", "1", "--rejected", "2")
+        (self.project / "changed").touch()
+        self.state("step", "8", "done", success=False)
+        self.assertIn("verify stale", self.command("telemetry-report", "report"))
+        self.command("verify-gate", "run")
+        line = self.state("finish", "8", "--note", "verified fix")
+        self.assertIn("child tokens n/a", line)
+        self.assertIn("1 accepted / 2 rejected", line)
 
     def test_handoff_checks_pending_and_stale(self):
         self.init()

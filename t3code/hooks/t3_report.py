@@ -1,6 +1,50 @@
 """Report T3 jobs using only provider-reported usage."""
 import json
 
+from _common import STEP_NAMES, STEP_ORDER
+
+
+def stage_line(state, step, events, gate, metrics):
+    entry = state["steps"][step]
+    if "started" not in entry:
+        return f"Step {step} · {STEP_NAMES[step]} · {entry['status']} · verify {gate} · timing and usage unavailable"
+    jobs = [job for job in state["t3"]["jobs"].values()
+            if job["step"] == step and job["started"] >= entry["started"]]
+    pending = sum(job["status"] in ("reserved", "running") for job in jobs)
+    usage = [e.get(k) for e in jobs for k in ("inputTokens", "outputTokens")]
+    total = sum(usage) if usage and None not in usage else None
+    failures = sum(e["status"] != "done" for e in jobs) - pending
+    retries = sum(e.get("type") == "retry" for e in events)
+    metrics.update(children=len(jobs), pending=pending, failures=failures, child_tokens=total,
+                   retries=retries, gate=gate)
+    status = entry["status"]
+    if state["status"] in ("awaiting_user", "blocked") and status == "in_progress":
+        status = state["status"]
+    parts = [f"Step {step} · {STEP_NAMES[step]} · {status}", f"{metrics['seconds']}s",
+             f"verify {gate}"]
+    if metrics["verify_runs"]:
+        parts.append(f"runs {metrics['verify_runs']} ({metrics['red']} red)")
+    parts.append(f"agents {len(jobs)}")
+    if pending:
+        parts.append(f"{pending} pending")
+    if jobs:
+        parts.append("child tokens " + (f"{total:,}" if total is not None else "n/a"))
+    if failures:
+        parts.append(f"{failures} unsuccessful")
+    if retries:
+        parts.append(f"retries {retries}")
+    if metrics["reviews"]:
+        parts.append(f"{metrics['accepted']} accepted / {metrics['rejected']} rejected")
+    return " · ".join(parts)
+
+
+def recap(state):
+    lines = [state["steps"][step]["summary"] for step in STEP_ORDER
+             if state["steps"].get(step, {}).get("summary")]
+    if lines:
+        print("Stage recap for the final chat message")
+        print("\n".join(lines))
+
 
 def summary(events, as_json, steps):
     jobs = [e for e in events if e.get("type") == "t3_child"]

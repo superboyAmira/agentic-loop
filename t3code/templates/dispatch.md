@@ -10,13 +10,34 @@ T="$L/hooks/telemetry-report.py"
 python3 "$S" show --json
 ```
 
+## Visible stage reports
+
+The parent owns the chat report. Apply this on every entry and resume.
+
+1. Run `python3 "$S" start N` for each individual step, including bootstrap when used,
+   4.5, each review from 5 through 8, and handoff. After judging the result, run
+   `python3 "$S" finish N --note "decision, evidence and next action"` on its own.
+2. Immediately send a visible assistant message in the user's language with the
+   returned telemetry, your verdict and the next action. Do this before the next
+   command, delegation, question or pause. Keep one compact line per step.
+   Shell output, task cards and files alone do not put a report in chat.
+   Preserve unknown usage. Child tokens exclude the parent.
+3. During long step 4, include a cumulative update after each verified batch.
+   On a mid-step pause or failure, label the update in progress or blocked and
+   state the reason. Use `python3 "$T" report --step N` for current figures or
+   to recover a missed report. Never finish a step just to obtain a report.
+4. Include the compact recap printed by `python3 "$S" done` in the final answer
+   so it stays visible when intermediate activity is collapsed. For an early
+   handoff, include the reports for steps completed in this turn and the blocker.
+   Never paste raw events, tool logs or full job tables.
+
 ## Parent and state
 
 - For both init and resume, pass `--snapshot PATH` with a temporary JSON file containing only T3's inheritedModel, inheritedProviderInstanceId, inheritedOptions and providers. For each relevant provider include providerInstanceId, driverKind, canRunChildTask, canRunCrossProviderChildTask and the required models with id and options (id and values). Use the actual capability response. Never include credentials or prompts. Remove the temporary file afterwards. If a short catalog omits the exact target, resolve it via T3 catalog search before continuing. Do not fabricate entries.
 - Use T3's `orchestrator_capabilities` for this thread before the first delegation. Read the inherited provider, model and options. Confirm the configured parent, high reasoning and standard service tier. Never guess the parent or ask a child to switch it. WB runs must start on the AGC-backed parent after installation or a readiness check has confirmed the gateway. Never call external model endpoints directly.
 - New entry: `python3 "$S" init --t3 --session YYYYMMDD-slug --entry MODE --provider INSTANCE --model MODEL`. Append `--company wb` only for explicit WB runs. Include `--plan PATH` where supplied. Pass actual inherited values. Confirm routing before doing work. On missing delegation, unsupported options, a blocked provider or an existing unfinished run, stop and report the specific cause. Never use force, implicit fallbacks or change profile to recover.
 - Resume: `python3 "$S" t3-resume --provider INSTANCE --model MODEL` with the same explicit flag if supplied. Read `show --json`, the current plan, session progress and outstanding job IDs. Reconcile pending tasks with T3 before proceeding. Never run an accepted task twice or repeat an unfinished launch on a timeout. If the provider reports an error, preserve the checkpoint. On 401 stop for renewal. On 429 respect Retry-After and the retry cap. Do not repeat a cancelled job without authorization.
-- Use `python3 "$S" start N` then `python3 "$S" finish N --note "parent decision and next action"`. Follow the limits reference for reports, progress monitoring and checkpoints. Use `await QUESTION` for human decisions and `block REASON` for blockers. Preserve user gates. Record before any capped action with `bump COUNTER --scope SCOPE`. Exit 3 stops that loop. Consult references/limits.md. At 150k parent context checkpoint before compaction. Hand off to a fresh context with resume by 180k. Read steps using sibling SKILL.md paths relative to this skill instead of invoking another model.
+- Use `await QUESTION` for human decisions and `block REASON` for blockers. Preserve user gates. Record before any capped action with `bump COUNTER --scope SCOPE`. Exit 3 stops that loop. Consult references/limits.md. At 150k parent context checkpoint before compaction. Hand off to a fresh context with resume by 180k. Read steps using sibling SKILL.md paths relative to this skill instead of invoking another model.
 - Never hand-edit state. The parent alone records checkpoints and marks plan checkboxes after verification. Keep .llm/t3.lock, .llm/loop-state*.json, .llm/verify/ and .llm/telemetry/ out of version control. Keep .llm/verify.json and .llm/manifest.json trackable.
 
 ## Launch each child through T3
