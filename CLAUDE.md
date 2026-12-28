@@ -1,99 +1,64 @@
-# Agentic Loop
+# Claude Code in Agentic Loop
 
-Agentic Loop supports Claude Code, T3 Code on macOS and Cursor. All three use the
-same agent briefs, routing references, state writer and deterministic verify gate.
+@AGENTS.md
 
-- Claude Code uses `./install.sh` and `/agentic-loop`. The installer copies skills,
-  agents and scripts into the configured Claude home and wires telemetry hooks.
-- T3 Code uses `./install-t3.sh` and `$agentic-loop-t3`. The installer renders six
-  entry points from `t3code/templates/` and `templates/phases.md` and the shared sources. See
-  [T3 setup and routing](t3code/README.md). On corporate Macs, use `--company wb`
-  only for installation and upgrades. All T3 entries inherit the installed profile. Keep standard-profile tests offline there.
+The shared file above defines repository scope, safety, source locations,
+verification commands and handoff. If imports are unavailable, read it once
+before working. Apply the following Claude-specific instructions alongside it.
 
-- Cursor uses `./cursor/install.sh` and `/cursor-agentic-loop`. Its hooks and
-  native Task instructions live under `cursor/`. Test offline on corporate Macs.
+## Choose one path
 
-## Navigation
+Handle an ordinary local edit directly. For work with three or more steps,
+use the available task tracker and keep the next check visible. Resolve
+material design choices in plan mode before editing. Do not launch extra
+reviewers or another workflow just because the task spans several files.
 
-Start at `README.md`, then `claude/skills/agentic-loop/SKILL.md` (the orchestrator).
-The `quick` entry uses steps 4 and 4.5 for a single inline task with tests and parent
-verification. See `skills/agentic-loop/references/quick.md`. The default `full` loop is
-`-1 bootstrap -> 0 index -> 1 brainstorm -> 2 plan-make -> 3 plan-review -> 4 plan-exec ->
-4.5 verify gate -> 5-8 reviews -> 9 docs & PR -> 10 human review`. Each step's detail lives
-in its sub-skill under `claude/skills/` or in `templates/phases.md` or in `skills/agentic-loop/references/`. There is no
-`Makefile` and no build system here; the scripts are the surface.
+When the user requests Agentic Loop, follow the [native skill](claude/skills/agentic-loop/SKILL.md).
+Use `/agentic-loop quick` for a bounded fix, `/agentic-loop full` for the
+complete workflow and `/agentic-loop resume` for an existing run. If acting
+as a child, execute only the supplied brief and return to the parent.
 
-## Stack
+## Work within the role
 
-- Python 3.8+ (target the floor; do not use 3.9+ syntax in `bin/`, `hooks/`, or `tests/`), stdlib only.
-- Optional Node.js ESM for `claude/bin/loop-hud.mjs` (used only when wired into `claude-hud --extra-cmd`).
-- Bash (`set -euo pipefail`) for install / sync / release.
-- Skills and agents are Claude Code markdown; subagent `model:` / `effort:` come from the
-  role map (below), never hand-set.
-- Telemetry reads `message.usage` from session and subagent transcripts; hooks wire into
-  `~/.claude/settings.json` (idempotent, existing hooks preserved).
+- Use `Glob` and `Grep` for discovery, bounded `Read` for evidence and
+  `Edit` or `Write` for changes. Reserve Bash for Git and executable checks.
+  Avoid shell scans, full transcripts and repeated reads of completed tasks.
+- In a loop the parent owns decisions and plan checkboxes. Delegate code
+  changes through `Agent` with the exact `agentic-loop-*` subagent type.
+  Follow the installed routing reference for the parent check and any
+  dynamic override. A Claude Code host can run a corporate model. Verify
+  the observed route when available and report unexpected substitutions.
+- Give each child one task or review lens, the permitted files, constraints,
+  relevant paths, acceptance checks and required return format. Keep the
+  stable brief first and append only current evidence or retry hints.
+  Parallel edits require a declared group of disjoint, independent tasks.
+- Inspect targeted source lines and test evidence before accepting a child
+  result. Keep raw logs with the worker. Treat a draft, an interrupted tool
+  call or a missing test result as partial. Never infer completion from a
+  confident summary. Do not special-case tests.
+- Follow [context discipline](claude/skills/agentic-loop/references/context-discipline.md)
+  and [stage reports](claude/skills/agentic-loop/references/stage-report.md).
+  Run `start N` and `finish N --note "decision, evidence and next action"`
+  through the installed state script. Show the compact report. Checkpoint
+  before `/compact` and restore the active constraints on resume. After three
+  identical action results or repeated cycles, change approach. At five,
+  stop the attempt and return partial progress with the remaining blocker.
 
-## Commands
+## Maintain the Claude integration
 
-```bash
-python3 bin/check-models.py                 # model-routing drift; the gate release.sh blocks on
-python3 bin/check-models.py --fix           # regenerate agents/*.md model/effort from the role map
-python3 -m py_compile bin/*.py hooks/*.py tests/*.py */bin/*.py */hooks/*.py   # syntax-check the scripts
-python3 -m unittest discover -s tests -v    # pipeline smoke & regression tests
-for script in *.sh */*.sh */hooks/*.sh; do bash -n "$script" || exit 1; done
-node --check claude/bin/loop-hud.mjs               # when node is available
-./install.sh                                # client: repo -> ~/.claude
-./install-t3.sh --company wb                # client: corporate T3 setup and worker checks
-./sync-from-local.sh                        # maintainer: ~/.claude -> repo (no push without --push)
-./release.sh patch                          # bump VERSION + CHANGELOG + tag (refuses on drift/test fail)
-```
-
-`python3 bin/eval.py --help` for the eval harness (replay recorded tasks, compare runs).
-
-## Repo rules
-
-- **Model routing is the single source of truth.** The only files that may name a concrete
-  model are `skills/agentic-loop/references/model-routing.md` (default) and
-  `model-routing.wb.md` (corporate profile, `./install.sh --company wb`). Everything else
-  refers to a **role** (`planner`, `plan-reviewer`, `executor`, `reviewer`,
-  `external-reviewer`, `cheap`). `check-models.py` scans skills, agents and `README.md` and
-  fails on any model name outside those files; a line that must name a model carries
-  `<!-- models-ok -->`.
-- **Do not hand-edit agent `model:` / `effort:` lines.** They are generated by
-  `check-models.py --fix` from the Role map. To change a model, edit the Role map, run
-  `--fix`, then `./install.sh`.
-- **Two maintainer faces, never both in one commit's intent.** `install.sh` is client-side
-  (repo -> `~/.claude`), `sync-from-local.sh` pulls edits back (~/.claude -> repo). Neither
-  pushes without `--push`; `release.sh` never force-pushes and refuses with model-routing
-  drift. Keep client-specific changes under the matching client directory.
-- Default branch is `main`. Branch from it and push to it; no force-push.
-- **The verify gate is deterministic and blocking.** `bin/verify-gate.py` runs the project's
-  build/lint/test from `.llm/verify.json` and blocks reviews and the PR on a red or stale
-  tree. Never weaken `.llm/verify.json`, skip tests, or add lint suppressions to force green.
-- `bin/loop-state.py` (plus `bin/verify-gate.py` updating the `verify` / `gates` fields) are the only writers of `.llm/loop-state.json` — never edit it by hand; caps (`references/limits.md`) are enforced by `loop-state.py bump` exit codes, not by the model remembering.
-- Commit messages and PR/MR descriptions: no attribution lines (no `Co-Authored-By`, no
-  Claude footer).
-- Language: English for code, identifiers, comments, docs and all `.llm/` files.
-
-## Tools and verification
-
-- Discovery: `Grep` / `Glob`. Reading: `Read` with offset/limit. Editing: `Edit` / `Write`.
-  Do not use bash `grep`, `rg`, `find`, `cat`, `sed` for code work. Bash is for execution:
-  `python3`, `bash`, `git`.
-- 3+ steps: start with `TodoWrite`. Unresolved design: plan mode before editing.
-- Definition of done: `python3 bin/check-models.py` exits 0 (no drift), `python3 -m unittest discover -s tests` passes, `py_compile` is clean on every touched Python file, `node --check claude/bin/loop-hud.mjs` passes when `claude/bin/loop-hud.mjs` is touched, and any shell you touched passes `bash -n`. If you changed a routing map, you also ran `--fix` and (or noted the need for) `./install.sh`. Paste the result; never claim a change is wired up without running `check-models.py`.
-- Before changing a role, grep `agents/`, `skills/` and `README.md` for its current model so
-  the change lands everywhere the Role map is consulted, not just one file.
-
-## Memory: mandatory writes
-
-Durable decisions and non-obvious facts go to the project memory directory on the same turn
-they are learned, not kept in chat: `~/.claude/projects/<project-slug>/memory/`, one fact per
-file with `name` / `description` / `metadata.type` frontmatter, `[[links]]` to related
-memories, and a one-line entry in `MEMORY.md`.
-
-- Write: a routing or effort change and why (the rejected alternative), a new caps/limits
-  decision, an invariant of the loop, and the maintainer vs client boundary.
-- Do not write: what the markdown already says (step tables, role map, layout), git history,
-  or one-off session notes. Update an existing memory instead of duplicating it.
-- Repo-local structure belongs in `README.md` and the skills, not in memory.
+- `./install.sh` copies repository sources into the configured Claude home
+  and merges telemetry hooks. On a corporate Mac use `./install.sh --company wb`.
+  Test installer changes with a temporary `CLAUDE_HOME`. Verify existing hooks,
+  repeated installation and removal without touching personal settings.
+- `./sync-from-local.sh --dry-run` previews the reverse direction from an
+  installed Claude copy. An actual sync can stage changes. Keep that operation
+  separate from installation and never import generated T3 or Cursor copies.
+- Check `tests/test_pipeline.py` for installer, routing, telemetry and HUD
+  behavior and `tests/test_efficiency.py` for gate, retry and checkpoint cases.
+  For a release, review the [maintainer procedure](README.md#publishing-a-new-version-maintainer-workflow).
+  `./release.sh patch` creates a commit and tag even without a push.
+- Keep durable shared decisions in the repository. For Claude-only facts that
+  are hard to rediscover, update the existing project memory under
+  `~/.claude/projects/<project-slug>/memory/`. Use one fact per file with
+  `name`, `description` and `metadata.type` frontmatter, related links and one
+  entry in `MEMORY.md`. Avoid copying project docs, session logs or Git history.
