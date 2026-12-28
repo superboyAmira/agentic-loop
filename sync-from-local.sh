@@ -3,10 +3,8 @@
 # ~/.claude/agentic-loop/{hooks,bin}) back into this repo, so edits you made
 # while testing an installed skill/agent/script get published instead of lost.
 #
-# Mirror of the Cursor original's sync-from-local.sh. No path rewriting is
-# needed here (unlike the Cursor version): every reference in these skill
-# files is already the absolute ~/.claude/... path, so the file content is
-# identical whether it lives in ~/.claude or in this repo.
+# The installed Claude Code skills use the same paths as their source files,
+# so syncing them requires no path rewriting.
 #
 #   ./sync-from-local.sh              # stage changes, show diff, ask before commit
 #   ./sync-from-local.sh --commit "msg"   # stage + commit with this message

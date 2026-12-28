@@ -12,11 +12,8 @@ same six skills, twelve agent briefs and verification rules.
 
 ## Getting started
 
-Copy the HTTPS or SSH URL from the repository's **Code** menu and replace
-`<repository-url>` below. If you already have a checkout, use its root directory.
-
 ```bash
-git clone <repository-url> agentic-loop
+git clone https://github.com/superboyAmira/agentic-loop.git
 cd agentic-loop
 ```
 
@@ -188,22 +185,6 @@ Skills, agent prompts and this README refer to **roles** - `planner`, `plan-revi
 | `agentic-loop-external-review` | `external-reviewer` | step 7 - adversarial fresh-context pass |
 | `agentic-loop-docs` | `cheap` | step 9 - isolated docs pass, manifest update & PR body draft |
 
-## Claude Code differences from the Cursor original
-
-| Cursor | Claude Code |
-|--------|------|
-| `.cursor/skills/`, `.cursor/agents/` | `~/.claude/skills/`, `~/.claude/agents/` |
-| `Task` tool with `model:` slugs (Grok / Sol / Gemini) <!-- models-ok --> | `Agent` tool; agent frontmatter `model:` / `effort:` generated from the role map (aliases `opus` / `sonnet` / `haiku` / `fable` used for mid-session overrides) <!-- models-ok --> |
-| Parent model gate on the vendor's 1M-context models | Parent gate asks you to run `/model <planner>` |
-| Step 7 external review = a different model family (Gemini) <!-- models-ok --> | Step 7 = `external-reviewer` role, fresh adversarial context (not cross-family - see model-routing.md) |
-| Cursor hooks expose per-turn tokens | Telemetry reads `message.usage` from the session and subagent transcripts |
-| `~/.cursor/hooks.json` | `~/.claude/settings.json` `hooks` block |
-| `.cursor/skills/.../*.md` uses repo-relative paths, rewritten on install/sync | Every reference is already the absolute `~/.claude/...` path — no rewriting needed either direction |
-
-Carried over as-is: the stages, the gates, the session-docs mandate
-(`docs/agentic/yyyymmdd-<slug>/`), the `.llm/manifest.json` + `.gitignore` rules, the
-Stage-report-after-every-step discipline, the 5-parallel-reviewers-then-fixer loop.
-
 ## Telemetry
 
 T3 Code records delegated jobs and reported token counts. See the
@@ -323,6 +304,4 @@ agentic-loop/
 
 ## Credit
 
-Workflow design, stage structure, prompts, and telemetry approach ported from
-[superboyAmira/cursor-agentic-loop](https://github.com/superboyAmira/cursor-agentic-loop),
-inspired by [umputun/cc-thingz](https://github.com/umputun/cc-thingz).
+Agentic Loop was inspired by [umputun/cc-thingz](https://github.com/umputun/cc-thingz).
