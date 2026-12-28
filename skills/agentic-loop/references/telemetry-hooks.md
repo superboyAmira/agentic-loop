@@ -5,7 +5,7 @@ Troubleshooting and storage reference (loaded only when `telemetry-report.py sta
 ## Setup & verification
 
 ```bash
-cd <claude-agentic-loop clone> && ./install.sh            # wires 5 hooks into ~/.claude/settings.json
+cd <agentic-loop clone> && ./install.sh            # wires 5 hooks into ~/.claude/settings.json
 python3 ~/.claude/agentic-loop/hooks/telemetry-report.py status
 python3 ~/.claude/agentic-loop/hooks/merge-hooks.py --uninstall   # remove hook wiring only
 ```

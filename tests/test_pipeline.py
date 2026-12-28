@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Smoke and regression tests for claude-agentic-loop scripts (Python 3.8+, stdlib only)."""
+"""Smoke and regression tests for agentic-loop scripts (Python 3.8+, stdlib only)."""
 from __future__ import annotations
 
 import ast

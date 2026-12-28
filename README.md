@@ -1,9 +1,8 @@
-# claude-agentic-loop
+# Agentic Loop
 
-A Claude Code port of [superboyAmira/cursor-agentic-loop](https://github.com/superboyAmira/cursor-agentic-loop):
-an end-to-end agentic work loop delivered as **skills + pinned-model subagents + a
-deterministic verify gate + telemetry hooks**, so you just run `/agentic-loop` and everything
-wires itself up.
+Agentic Loop takes a coding task from planning through implementation, automated
+checks, independent review and human handoff. Claude Code and T3 Code share the
+same six skills, twelve agent briefs and verification rules.
 
 ```text
 -1 Markup bootstrap -> 0 Index -> 1 Brainstorm -> 2 Plan Make -> 3 Plan Review
@@ -11,32 +10,42 @@ wires itself up.
 -> 7 External Review -> 8 Critical Review -> 9 Docs & PR -> 10 Human Review
 ```
 
-## T3 Code on macOS
+## Getting started
 
-On a corporate Mac, install and verify the WB profile with one command.
+Copy the HTTPS or SSH URL from the repository's **Code** menu and replace
+`<repository-url>` below. If you already have a checkout, use its root directory.
 
 ```bash
-./install-t3.sh --company wb
+git clone <repository-url> agentic-loop
+cd agentic-loop
 ```
 
-The installer lists missing dependencies with install commands, checks the gateway
-and runs a synthetic text and tool test on each WB worker. Once ready,
-open a fresh T3 thread and run `$agentic-loop-t3 full --company wb`. Resume with
-`$agentic-loop-t3 resume --company wb`. The separate installer adds six skills
-and keeps the existing Claude installation intact.
+Choose one installer for your client and profile.
 
-On unrestricted Macs, use `./install-t3.sh` and `$agentic-loop-t3 full`.
+| Client | Profile | Install | Start a new run |
+|---|---|---|---|
+| Claude Code | Standard | `./install.sh` | `/agentic-loop full` |
+| Claude Code | WB | `./install.sh --company wb` | `/agentic-loop full` |
+| T3 Code on macOS | Standard | `./install-t3.sh` | `$agentic-loop-t3 full` |
+| T3 Code on macOS | WB | `./install-t3.sh --company wb` | `$agentic-loop-t3 full --company wb` |
+
+### T3 Code on macOS
+
+The installer lists missing dependencies with install commands and verifies
+the selected profile. On a corporate Mac, use WB for both installation and
+execution. Wait for the gateway and both worker checks to pass before starting
+a fresh thread. Resume with `$agentic-loop-t3 resume --company wb`. The T3
+installer keeps the standalone Claude Code installation intact.
+
 Standard routing has offline test coverage only on the corporate Mac.
 See the [T3 installation and recovery guide](docs/t3-macos.md).
 
-## Install (client machine)
+### Claude Code
+
+Use the install command from the table above. Two additional options control
+telemetry and removal.
 
 ```bash
-git clone https://github.com/superboyAmira/claude-agentic-loop.git
-cd claude-agentic-loop
-chmod +x install.sh
-./install.sh                 # default profile + skills + agents + scripts + telemetry hooks
-./install.sh --company wb    # WB corporate routing profile (+ automatic MSK time-window switching)
 ./install.sh --no-hooks      # skip telemetry wiring
 ./install.sh --uninstall     # remove everything
 ```
@@ -60,7 +69,7 @@ Settings snippets for running the loop without permission prompts live in
 [`examples/`](examples/) — merge them into `~/.claude/settings.json` manually;
 `install.sh` only wires hooks, permissions are user-specific.
 
-## Use
+## Claude Code commands
 
 | Command | Does |
 |---------|------|
@@ -77,9 +86,9 @@ Settings snippets for running the loop without permission prompts live in
 | `/agentic-loop-review` | steps 5-8 standalone |
 | `/agentic-loop-docs-pr` | step 9 standalone |
 
-The `agentic-loop` skill is the **orchestrator**: it reads each sub-skill, runs the
-pinned subagents via the `Agent` tool, runs the verify gate, enforces the gates and caps, keeps
-the checkpoint, and emits a Stage report after every step.
+Claude Code delegates work through the `Agent` tool. T3 Code delegates through
+its provider instances. Both orchestrators enforce the verification gate and
+retry limits, save checkpoints and report progress after each step.
 
 ## What keeps the loop honest
 
@@ -106,7 +115,9 @@ step has an explicit "done when"; reviews never loop back to plan-exec without a
 
 `.llm/loop-state.json` (JSON, gitignored, managed via `bin/loop-state.py` and updated by `bin/verify-gate.py`) records the
 session, plan, branch, current step, gates passed, counters and open findings. A session that
-dies at step 6 continues with `/agentic-loop resume`, in the same or a fresh session.
+ends at step 6 can continue in the same client with `/agentic-loop resume` in
+Claude Code or `$agentic-loop-t3 resume` in T3 Code. For WB in T3, append
+`--company wb` to the resume command.
 
 If you use `claude-hud` (requires optional `node`), pass `--extra-cmd "node ~/.claude/agentic-loop/bin/loop-hud.mjs"` to display compact pipeline progress (`✓`/`→`/`?`/`-`/`⚠`), step name, and open-findings badge (`!N`).
 
@@ -148,16 +159,19 @@ looking for gaps (`LENS: completeness`), one for excess (`LENS: scope`), in one 
 merged verdict. Step 5 keeps its five independent review dimensions. Subagents exist here for
 **context isolation** (a fresh, small context per task), not for role-play.
 
-## Models: roles, resolved in one place
+## Model routing
 
 Skills, agent prompts and this README refer to **roles** - `planner`, `plan-reviewer`,
 `executor`, `reviewer`, `external-reviewer`, `cheap`. The only files that map roles to models are
-[`model-routing.md`](skills/agentic-loop/references/model-routing.md) (default profile) and
-[`model-routing.wb.md`](skills/agentic-loop/references/model-routing.wb.md) (`./install.sh --company wb`,
-with automatic Moscow-time `10:00–19:00` vs `19:00–10:00` / weekend switching via the `SessionStart`
-hook and `check-models.py --resolve`). Claude Code needs a literal `model:` (and optional `effort:`)
-in agent frontmatter, so `bin/check-models.py --fix` generates those lines from the active role map,
-and `check-models.py` fails if anything else names a model (`install.sh` warns, `release.sh` refuses).
+[`model-routing.md`](skills/agentic-loop/references/model-routing.md) (standard) and
+[`model-routing.wb.md`](skills/agentic-loop/references/model-routing.wb.md) (WB).
+
+- Claude Code uses the role map to generate agent frontmatter with
+  `python3 bin/check-models.py --fix`. The WB session hook selects the route at
+  session start based on Moscow time and the day of the week.
+- T3 Code reads the **T3 routing** section of the selected map, checks provider
+  capabilities and pins the chosen routes through resume. Its WB routes are
+  independent of the time of day.
 
 | Agent | Role | Job |
 |-------|------|-----|
@@ -174,9 +188,9 @@ and `check-models.py` fails if anything else names a model (`install.sh` warns, 
 | `agentic-loop-external-review` | `external-reviewer` | step 7 - adversarial fresh-context pass |
 | `agentic-loop-docs` | `cheap` | step 9 - isolated docs pass, manifest update & PR body draft |
 
-## Differences from the Cursor original
+## Claude Code differences from the Cursor original
 
-| Cursor | Here |
+| Cursor | Claude Code |
 |--------|------|
 | `.cursor/skills/`, `.cursor/agents/` | `~/.claude/skills/`, `~/.claude/agents/` |
 | `Task` tool with `model:` slugs (Grok / Sol / Gemini) <!-- models-ok --> | `Agent` tool; agent frontmatter `model:` / `effort:` generated from the role map (aliases `opus` / `sonnet` / `haiku` / `fable` used for mid-session overrides) <!-- models-ok --> |
@@ -191,6 +205,11 @@ Carried over as-is: the stages, the gates, the session-docs mandate
 Stage-report-after-every-step discipline, the 5-parallel-reviewers-then-fixer loop.
 
 ## Telemetry
+
+T3 Code records delegated jobs and reported token counts. See the
+[T3 reporting instructions](docs/t3-macos.md#diagnostics-upgrades-and-recovery).
+
+### Claude Code telemetry
 
 ```bash
 T=~/.claude/agentic-loop/hooks/telemetry-report.py
@@ -256,13 +275,16 @@ python3 bin/check-models.py --fix
 unless you pass `--push`, and refuses to release with model-routing drift. Neither force-pushes
 or touches anything outside `skills/`, `agents/`, `hooks/`, `bin/`, `VERSION`, `CHANGELOG.md`.
 
-Client machines stay on `install.sh` - they never need these scripts.
+Client machines use `install.sh` or `install-t3.sh`. The sync script only imports the standalone Claude Code installation.
 
 ## Layout
 
 ```
-claude-agentic-loop/
+agentic-loop/
 ├── install.sh              # client: repo -> ~/.claude
+├── install-t3.sh           # client: T3 Code on macOS
+├── docs/t3-macos.md        # T3 setup, profiles and recovery
+├── templates/t3/           # T3 execution contract and phase instructions
 ├── sync-from-local.sh      # maintainer: ~/.claude -> repo
 ├── release.sh              # maintainer: version + changelog + tag
 ├── VERSION
@@ -279,6 +301,7 @@ claude-agentic-loop/
 │   └── agentic-loop-docs-pr/SKILL.md
 ├── agents/agentic-loop-*.md          (12 subagents)
 ├── bin/
+│   ├── t3-install.py, t3_*.py        (T3 installation, routing and dispatch)
 │   ├── verify-gate.py                (deterministic build/lint/test gate)
 │   ├── loop-state.py                 (checkpoint, caps, resume)
 │   ├── check-models.py               (role map -> agent frontmatter, drift check, live MSK resolve)
@@ -286,7 +309,8 @@ claude-agentic-loop/
 │   ├── loop-hud.mjs                  (optional Node.js statusline renderer for claude-hud --extra-cmd)
 │   └── _common.py
 ├── tests/
-│   └── test_pipeline.py              (stdlib unittest regression suite)
+│   ├── test_pipeline.py              (pipeline regression suite)
+│   └── test_t3.py                    (offline T3 fixtures)
 ├── evals/README.md                   (eval harness guide; cases live in ~/.claude, not here)
 └── hooks/
     ├── telemetry-collect.sh / .py    (hook entrypoint)

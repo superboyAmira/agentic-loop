@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install claude-agentic-loop skills + agents + scripts + telemetry hooks into
+# Install agentic-loop skills + agents + scripts + telemetry hooks into
 # ~/.claude (user-wide, available in every project).
 #
 #   ./install.sh                  # default Claude models, skills, agents, scripts, hooks

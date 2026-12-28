@@ -1,11 +1,14 @@
-# claude-agentic-loop
+# Agentic Loop
 
-A Claude Code skill pack: an end-to-end agentic work loop shipped as **skills + 12
-pinned-model subagents + a deterministic verify gate + telemetry hooks**. There is no
-compiled artifact — the repo is markdown (skills/agents), Python scripts (`bin/`, `hooks/`,
-`tests/`), an optional Node.js HUD script (`bin/loop-hud.mjs`), and bash (`install.sh`,
-`sync-from-local.sh`, `release.sh`). `install.sh` copies it into `~/.claude/` on a client
-machine; `/agentic-loop` is the entry point.
+Agentic Loop supports Claude Code and the macOS version of T3 Code. Both clients use the
+same agent briefs, routing references, state writer and deterministic verify gate.
+
+- Claude Code uses `./install.sh` and `/agentic-loop`. The installer copies skills,
+  agents and scripts into the configured Claude home and wires telemetry hooks.
+- T3 Code uses `./install-t3.sh` and `$agentic-loop-t3`. The installer renders six
+  entry points from `templates/t3/` and the shared sources. See
+  [T3 setup and routing](docs/t3-macos.md). On corporate Macs, use `--company wb`
+  for installation and new runs. Keep standard-profile tests offline there.
 
 ## Navigation
 
@@ -32,9 +35,10 @@ python3 bin/check-models.py                 # model-routing drift; the gate rele
 python3 bin/check-models.py --fix           # regenerate agents/*.md model/effort from the role map
 python3 -m py_compile bin/*.py hooks/*.py tests/*.py   # syntax-check the scripts
 python3 -m unittest discover -s tests -v    # pipeline smoke & regression tests
-bash -n install.sh sync-from-local.sh release.sh
+for script in install.sh install-t3.sh sync-from-local.sh release.sh; do bash -n "$script" || exit 1; done
 node --check bin/loop-hud.mjs               # when node is available
 ./install.sh                                # client: repo -> ~/.claude
+./install-t3.sh --company wb                # client: corporate T3 setup and worker checks
 ./sync-from-local.sh                        # maintainer: ~/.claude -> repo (no push without --push)
 ./release.sh patch                          # bump VERSION + CHANGELOG + tag (refuses on drift/test fail)
 ```
