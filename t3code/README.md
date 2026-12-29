@@ -24,6 +24,10 @@ complex tasks. Resume either mode with `$agentic-loop-t3 resume`.
 
 **Check the gateway before sending even the first message.** A skill runs after the parent receives the message. It cannot redirect that request or enforce network policy for unrelated T3 features. Keep all external inference, including independent review, summaries and background work, on the approved AGC connection. Do not use direct providers for those features. The installer checks local configuration and the T3 provider cache. It does not inspect individual outbound packets.
 
+The installer configures providers only. Model picker order, hidden models,
+themes, shortcuts and other interface preferences stay local, including when
+removing an older installation that previously managed picker settings.
+
 ### What the installer checks
 
 - AGC must report the configured Codex host, active login, reachable gateway and refresh job. The selected Codex provider, zone `kz`, API path, token expiry and T3 endpoint must agree. For a first connection run `agc guardrail setup --zone kz --host codex` before using T3. On failure, stop and inspect `agc guardrail status`. For a 401, renew with `agc guardrail login` if needed, restart the provider and rerun the installer. Never paste tokens into a prompt.

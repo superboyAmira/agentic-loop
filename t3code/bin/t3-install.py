@@ -170,6 +170,9 @@ def uninstall(data, company):
     owned = data["profiles"].pop(company)
     tx = Transaction(owned)
     for section, name, expected in owned["settings"]:
+        # Older installations recorded model picker ordering as an owned setting.
+        if section == "providerModelPreferences":
+            continue
         actual = (tx.doc.get(section) or {}).get(name)
         require(actual is None or actual == expected, "preserving edited T3 setting: " + name)
         if actual is not None:

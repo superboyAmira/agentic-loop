@@ -91,6 +91,24 @@ Settings snippets for running the loop without permission prompts live in
 [`claude/examples/`](claude/examples/) — merge them into `~/.claude/settings.json` manually;
 `install.sh` only wires hooks, permissions are user-specific.
 
+### Private WB Claude permissions
+
+The encrypted `claude/wb-permissions.json.gpg` contains only `autoMode`,
+`permissions.allow` and `permissions.deny`. Normal installs leave these local
+settings alone. On a trusted WB machine, use GnuPG and the snapshot passphrase.
+Use `AI_SYNC_PASSWORD_FILE` for a protected password file or GnuPG pinentry.
+Keep the password outside the repository. Restore explicitly to replace these
+three fields, including tool permissions. Other settings and hooks are preserved.
+
+```bash
+python3 claude/bin/wb-permissions.py restore
+python3 claude/bin/wb-permissions.py check
+```
+
+Use `save` to replace the encrypted archive from this Mac after reviewing the
+local policy. Only commit the encrypted file. Home-relative paths are remapped
+when the receiving account has a different home directory.
+
 ## Claude Code commands
 
 | Command | Does |

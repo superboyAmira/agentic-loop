@@ -548,7 +548,13 @@ class Home(unittest.TestCase):
         self.assertEqual(wb["driver"], "claudeAgent")
         self.assertNotIn("ANTHROPIC_AUTH_TOKEN", first.decode())
         self.assertEqual(len(wb["config"]["customModels"]), 7)
-        self.assertEqual(len(doc["providerModelPreferences"]["wb"]["modelOrder"]), 7)
+        self.assertNotIn("providerModelPreferences", doc)
+        # A previous package may have registered a UI preference as an owned setting.
+        legacy = {"modelOrder": ["local"]}
+        doc["providerModelPreferences"] = {"wb": legacy}
+        write(self.config, doc)
+        record = installer.read_install()
+        record["profiles"]["wb"]["settings"].append(["providerModelPreferences", "wb", legacy])
         launcher = Path(wb["config"]["binaryPath"])
         subprocess.run(["/bin/sh", "-n", str(launcher)], check=True)
         self.assertEqual(launcher.stat().st_mode & 0o777, 0o700)
@@ -556,7 +562,8 @@ class Home(unittest.TestCase):
         for key in ("core", "support"):
             t = spec["targets"][key]
             self.assertEqual(prefs[t["model"]]["autoCompactWindow"] - 33000, t["budget"])
-        installer.uninstall(installer.read_install(), "wb")
+        installer.uninstall(record, "wb")
+        self.assertEqual(json.loads(self.config.read_text())["providerModelPreferences"], {"wb": legacy})
         self.assertFalse(launcher.exists())
         self.assertEqual(json.loads(self.config.read_text())["providerInstances"], self.initial["providerInstances"])
 

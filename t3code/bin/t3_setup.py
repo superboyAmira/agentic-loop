@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 from t3_providers import ACCOUNT, SERVICE, WB_URL, binary, keychain_present, output
-from t3_routing import require, runtime_home, t3_home
+from t3_routing import require, runtime_home
 
 LABEL = "local.agentic-loop.wb-proxy"
 AGC_INSTALL = "https://gitlab.wildberries.ru/security-public/devsecops/agent-connect/-/raw/main/scripts/install.sh"
@@ -118,12 +118,6 @@ exec %s "$@"
 """ % (WB_URL, SERVICE, ACCOUNT, shlex.quote(binary("claude")))
         tx.file(launcher, script.encode(), mode=0o700)
         tx.patch("providerInstances", "wb", wb_instance(spec, launcher, config))
-        order = [spec["targets"][k]["model"] for k in ("core", "support")] + spec["manual"]
-        cache = t3_home() / "caches/claudeAgent.json"
-        hidden = [m["slug"] for m in json.loads(cache.read_text())["models"]
-                  if m["slug"] not in order] if cache.exists() else []
-        if "wb" not in (doc.get("providerModelPreferences") or {}):
-            tx.patch("providerModelPreferences", "wb", dict(modelOrder=order, hiddenModels=hidden))
     else:
         for driver in ("antigravity", "opencode"):
             if driver not in providers:

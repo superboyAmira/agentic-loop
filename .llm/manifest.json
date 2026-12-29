@@ -488,6 +488,16 @@
       "id": "t3-batch-tests",
       "path": "tests/test_t3_batch.py",
       "title": "T3 task allocation tests"
+    },
+    {
+      "id": "wb-permissions",
+      "path": "claude/bin/wb-permissions.py",
+      "title": "Encrypted WB Claude permissions and explicit restore"
+    },
+    {
+      "id": "test-wb-permissions",
+      "path": "tests/test_wb_permissions.py",
+      "title": "Scope and portability of private WB permissions"
     }
   ]
 }
