@@ -15,7 +15,7 @@ Collaborative design dialogue **before** implementation. No production code is w
 ## Model & context rules
 
 - Parent runs on the **`planner`** role (`~/.claude/skills/agentic-loop/references/model-routing.md`); if on a smaller model, stop and ask the user to switch (`/model`).
-- **No research subagent fan-out:** gather context directly in the parent session with `Read` / `Glob` / `Grep` / `Bash`. Do not spawn `Agent` / `Explore` subagents to map the repository.
+- **No research subagent fan-out:** gather context directly in the parent session with `Read` / `Glob` / `Grep` / `Bash`. Do not spawn `Agent` / `Explore` subagents to map the repository. Any research child you do spawn is read-only; plan-only writing stays with the parent planner.
 - Project override (if present): `.claude/brainstorm-rules.md`.
 
 ## Process

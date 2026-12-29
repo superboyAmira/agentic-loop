@@ -21,6 +21,13 @@ def brief(source, gate, t3=False):
     body = body.replace("via `Bash`", "in the shell")
     body = body.replace("`Bash`", "the shell").replace("~/.claude/agentic-loop/bin/verify-gate.py", gate)
     if t3:
+        if "Inspection only." in body:
+            body = body.replace(" Do not run shell commands.", "")
+            body = body.replace("Use `Read`, `Grep` and `Glob` only. Do not run shell commands or edit files",
+                                "Use native read/search tools. If unavailable, use only host-permitted "
+                                "single-file reads via `exec_command` with `cat -- PATH` and a safely "
+                                "quoted project file path. No shell operators, redirects, substitutions, "
+                                "tests, edits or elevation. Return partial if inspection is unavailable")
         body = body.replace("`.llm/loop-state.*.json`", "`.llm/loop-state.*.json`, `.llm/t3.lock`")
     if "git diff" in body:
         body = ("For an unborn branch inspect the index and untracked files directly. "

@@ -327,14 +327,15 @@ class TestLedgerTelemetryAndAnalytics(unittest.TestCase):
                 "CLAUDE_LOOP_TELEMETRY_DIR": str(Path(td) / "led"),
             })
             tr = [sys.executable, str(HOOKS / "telemetry-report.py"), "findings", "--step", "3", "--reviewer", "plan-review-scope"]
-            r_ok = subprocess.run(tr + ["--total", "0"], env=env, capture_output=True, text=True)
+            # The reporter resolves checkpoint ownership from the subprocess cwd.
+            r_ok = subprocess.run(tr + ["--total", "0"], cwd=td, env=env, capture_output=True, text=True)
             self.assertEqual(r_ok.returncode, 0, r_ok.stderr)
             self.assertIn("0/0 accepted", r_ok.stdout)
 
-            r_miss = subprocess.run(tr + ["--total", "2"], env=env, capture_output=True, text=True)
+            r_miss = subprocess.run(tr + ["--total", "2"], cwd=td, env=env, capture_output=True, text=True)
             self.assertEqual(r_miss.returncode, 2)
 
-            r_neg = subprocess.run(tr + ["--total", "-1", "--accepted", "0"], env=env, capture_output=True, text=True)
+            r_neg = subprocess.run(tr + ["--total", "-1", "--accepted", "0"], cwd=td, env=env, capture_output=True, text=True)
             self.assertEqual(r_neg.returncode, 2)
 
     def test_in_window_half_open_boundary(self):

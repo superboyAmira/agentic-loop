@@ -55,6 +55,17 @@ Use Bash with `set -euo pipefail` for installers.
   job or missing permission. Never bypass a restriction through another tool.
   Keep credentials, private payloads and transcripts out of prompts and Git.
   Verify unfamiliar dependencies and commands against trusted sources first.
+  Distinguish preventive host controls (native reviewer tool lists, Cursor
+  `readonly: true`, T3 least-privilege launch fields and permissions) from
+  post-run detection (input fingerprints and changed-review checks that block
+  acceptance) and from advisory prompt text, which never grants access.
+- Role boundaries in the loop: research is read-only; plan-only and session-doc
+  writing stay with the planning phase and parent; native reviewers use
+  inspection tools only and never edit or run shell commands; implementers edit
+  only their task `Files:` block; fixers edit only `ALLOWED_FILES` or confirmed
+  finding scope; only the parent's gate run counts as verified checks. Run
+  conflicting writers serially, or in an isolated worktree only when the base is
+  reachable and the host supports it.
 - Work on the highest-risk uncertainty first. Read small relevant sections,
   reserve time for tests and stop revisiting a verified decision without new
   evidence. A retry must change the diagnosis or the approach.
@@ -73,7 +84,7 @@ their output, then verify again. Run these checks from the repository root.
 ```bash
 python3 bin/check-models.py
 python3 -m unittest discover -s tests
-python3 -m py_compile bin/*.py hooks/*.py tests/*.py */bin/*.py */hooks/*.py
+python3 -m py_compile bin/*.py evals/*.py hooks/*.py tests/*.py */bin/*.py */hooks/*.py
 for script in *.sh */*.sh */hooks/*.sh; do bash -n "$script" || exit 1; done
 node --check claude/bin/loop-hud.mjs
 git diff --check
@@ -120,7 +131,13 @@ remaining risks and next action. In a loop, use `checkpoint` and reconcile
 `show --json` with the checkout on resume. Record durable decisions once in
 project docs. Append corrections to shared logs. Keep runtime files local.
 
-Summarize the result, evidence and limitations in plain language. Commit,
-push, open a PR or cut a release only within the user's authorization. Stage
-only task files, target the confirmed upstream base and omit attribution
-footers. Never force-push.
+Summarize the result, evidence and limitations in plain language. During an
+agentic loop, never create a PR/MR or push, even with consent. Ask for
+explicit consent before any local commit and finish with the verified local
+draft (`.llm/verify/pr-body.md`).
+
+Only a human may submit a PR/MR, including outside a loop. Outside a loop,
+commit, push or cut a release only with the user's authorization. Separate
+maintainer workflows keep their own release and sync commands. Stage only
+task files, target the confirmed upstream base and omit attribution footers.
+Never force-push.

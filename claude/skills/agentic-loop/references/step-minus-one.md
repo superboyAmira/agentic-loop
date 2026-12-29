@@ -8,6 +8,13 @@ Spawn **`agentic-loop-bootstrap`** (`Agent` tool, `subagent_type: agentic-loop-b
 
 `agentic-loop-bootstrap` creates `.llm/manifest.json` and `.llm/verify.json` (`verify-gate.py init`), updates `.gitignore`, and returns `<= 15 lines`. Confirm the detected `.llm/verify.json` steps with the user, emit the Step -1 Stage report, and continue to Step 0.
 
+## Manifest content
+
+- Prefer concise shared `AGENTS.md` guidance with thin client pointers that reference it, rather than duplicating rules per client.
+- Index architecture, test strategy and tested business invariants when relevant; keep the index small and skip generated or runtime files. Small repositories need no extra scaffolding.
+- Project policy (repository instructions, CI, existing guides) is authoritative. Respect existing guides and never auto-publish.
+- Validate the result with the read-only `verify-gate.py manifest` command and include it in the project's test step; see [verify-gate.md](verify-gate.md).
+
 ## Invariant manifest & `.gitignore` rules (apply whenever adding docs later)
 
 1. `.gitignore` must exclude runtime state — never `.llm/` as a whole:

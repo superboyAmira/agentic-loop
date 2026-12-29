@@ -1,6 +1,8 @@
-# Reviewer prompts (fallback when pinned `agentic-loop-*` agents are unavailable)
+# Reviewer prompts and dimensions
 
-Read-only (`Agent` tool, `subagent_type: general-purpose`, `model: <reviewer>`). Inputs: `DEFAULT_BRANCH`, `PLAN_FILE_PATH` (or `none`), `REJECTED` (or `none`). Run `git diff DEFAULT_BRANCH` yourself (or `git diff HEAD` if on `DEFAULT_BRANCH`) **and** `git ls-files --others --exclude-standard` (excluding `.llm/`, `docs/agentic/`) to read any new untracked files, plus read `PLAN_FILE_PATH` — never edit files.
+Pinned `agentic-loop-*` reviewer agents only (`tools: Read, Grep, Glob`). Never substitute a general-purpose or shell-capable agent; if a pinned agent is unavailable, fail closed and report it.
+
+Inputs passed to every reviewer: `CHANGE_INDEX` (`.llm/verify/change-index.json`), `DEFAULT_BRANCH` (context only; reviewers do not run git), `PLAN_FILE_PATH` (or `none`), `REJECTED` (or `none`), and `MODE: critical-only` where applicable. Reviewers inspect directly with `Read`, `Grep` and `Glob`: read the change index for changed and untracked paths, read the `comparison.patch` path recorded in the index (a project-relative local unified diff including deletions), and read new untracked files directly. Never run shell commands, git or diffs, and never edit files.
 
 Output contract:
 - `<= 15` lines, most severe first: `<ID> <CRITICAL|MAJOR|MINOR|NIT> <path>:<line> | <problem> | <fix>` (extras: `+N more MINOR/NIT omitted`)

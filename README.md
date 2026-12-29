@@ -12,13 +12,13 @@ Replace `full` with `quick` in the start command for your client. Keep the
 same profile. For example, use `$agentic-loop-t3 quick Fix the empty list label`.
 An executor receives one inline task. The parent runs the project's full
 verification gate, inspects the change and test evidence, then reports the
-result. Quick runs finish at 4.5 without a plan file, review rounds or PR.
+result. Quick runs finish at 4.5 without a plan file, review rounds or local draft.
 `resume` keeps the original mode.
 
 ```text
 -1 Markup bootstrap -> 0 Index -> 1 Brainstorm -> 2 Plan Make -> 3 Plan Review
 -> 4 Plan Exec -> 4.5 Verify gate -> 5 Agent Review -> 6 Code Smells
--> 7 External Review -> 8 Critical Review -> 9 Docs & PR -> 10 Human Review
+-> 7 External Review -> 8 Critical Review -> 9 Docs & Local Draft -> 10 Human Handoff
 ```
 
 ## Getting started
@@ -100,7 +100,7 @@ Settings snippets for running the loop without permission prompts live in
 | `/agentic-loop full` | same, explicit |
 | `/agentic-loop from-plan` | skip -1..3, start at Plan Exec |
 | `/agentic-loop review-only` | verify gate, then steps 5-8 |
-| `/agentic-loop pr-only` | gate check, then Docs & PR |
+| `/agentic-loop pr-only` | gate check, then Docs & Local Draft (human handoff) |
 | `/agentic-loop resume` | continue from `.llm/loop-state.json` |
 | `/agentic-loop eval <plan>` | non-interactive replay (used by the eval harness) |
 | `/agentic-loop-brainstorm` | step 1 standalone |
@@ -113,6 +113,37 @@ Claude Code delegates work through the `Agent` tool. T3 Code delegates through
 its provider instances. Cursor runs custom Task agents. All three clients enforce the verification gate and
 retry limits, save checkpoints and report progress after each step.
 
+The loop ends at a verified local draft: step 9 writes `.llm/verify/pr-body.md`
+and the parent hands the branch, title, body and verification results to a
+human. No agent creates a PR/MR or pushes, even with consent; a local commit
+needs explicit consent. See [local handoff and trust layers](#local-draft-and-trust-layers).
+
+## Local draft and trust layers
+
+- **What a run produces:** verified changes, the docs pass, `.llm/verify/pr-body.md`
+  and a short handoff. Publication, pushing, opening a PR/MR and any release are
+  human actions; maintainer scripts in [Publishing a new version](#publishing-a-new-version-maintainer-workflow)
+  remain separate.
+- **Preventive host controls:** native reviewers have only `Read`, `Grep` and
+  `Glob`; Cursor installs reviewer agents with `readonly: true`; T3 returns
+  explicit launch fields for review (`role: "review"`, `interactionMode: "plan"`,
+  `approval-required`) and scoped implementation (`auto-accept-edits`).
+  Only the user can select full access for a writer. T3 approval modes do
+  not enforce filesystem isolation. Strict review needs a read-only host.
+- **Post-run detection:** T3 records review inputs (tracked tree, untracked
+  code, plan, verification config and manifest) at reservation and compares them when a review
+  completes. Changed inputs mark the job `changed-inputs` and block acceptance
+  until the parent discards it, reconciles with evidence and reruns the gate and
+  review. Route mismatch takes precedence and is never masked. Failed, partial
+  and cancelled jobs keep their outcomes and reconciliation records.
+- **Advisory instructions:** briefs, phase text and skill instructions describe
+  the boundaries but cannot grant access. Role boundaries are research is
+  read-only, plan-only writing stays with planning and the parent, reviewers
+  inspect only, implementers edit only their task `Files:` block and fixers only
+  `ALLOWED_FILES` or confirmed findings; only the parent's gate run counts.
+  Overlapping or conflicting writers run serially, or in an isolated worktree
+  only when the base is reachable and the host supports it.
+
 ## What keeps the loop honest
 
 ### Deterministic verify gate (step 4.5, and after every fixer)
@@ -121,7 +152,7 @@ LLM reviewers are subjective and expensive; the compiler, linter and tests are o
 cheap. `bin/verify-gate.py` runs the project's build / vet / lint / test commands from
 `.llm/verify.json` (detected at Step 0, confirmed by you, committed), writes machine-readable
 results to `.llm/verify/last.json`, and exits non-zero on red. Step 5 never starts on red;
-neither does any later review phase or the PR. A green run is bound to the client, run ID and verification rules. Edits during a check fail the run. A green run also goes stale as soon as code changes
+neither does any later review phase or local draft handoff. A green run is bound to the client, run ID and verification rules. Edits during a check fail the run. A green run also goes stale as soon as code changes
 (tree fingerprint), and only the orchestrator's gate run counts - a subagent saying "tests pass"
 does not. Red -> fixer with the failing output -> re-run, at most 2 times, then it asks you.
 
@@ -196,8 +227,9 @@ Anonymized analytics exclude raw commands, tool responses and decision text.
 
 `bin/eval.py` replays recorded real tasks (`record` after a loop, `run` in a throwaway git
 worktree at the original base commit, `report` / `compare` across labels) and measures verify
-gate pass rate, hidden acceptance checks, finished-vs-blocked, review yield, tokens and cost.
-Prompt or routing changes become measurable instead of guesswork. See [`evals/README.md`](evals/README.md).
+gate pass rate, hidden acceptance checks, completion and review yield. Every attempt counts
+toward end-to-end and first-pass success rates. Reports show time and cost per success,
+partial token counts and missing observations by field. See [`evals/README.md`](evals/README.md).
 
 ## Design decision: bounded parallel execution
 
@@ -245,7 +277,7 @@ Skills, agent prompts and this README refer to **roles** - `planner`, `plan-revi
 | `agentic-loop-smells` | `reviewer` | step 6 - project conventions / code smells |
 | `agentic-loop-fixer` | `executor` | applies confirmed findings, repairs a red gate |
 | `agentic-loop-external-review` | `external-reviewer` | step 7 - adversarial fresh-context pass |
-| `agentic-loop-docs` | `cheap` | step 9 - isolated docs pass, manifest update & PR body draft |
+| `agentic-loop-docs` | `cheap` | step 9 - isolated docs pass, manifest update & local `.llm/verify/pr-body.md` draft |
 
 ## Telemetry
 

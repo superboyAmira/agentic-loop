@@ -83,8 +83,17 @@ gate. Step 4.5 requires the parent's verdict on the verified changes. End with
 | 6 | one smells pass (+ fixer if needed); gate green | `verify_repairs[6]` -> escalate |
 | 7 | no `CRITICAL`/`MAJOR` left, **or** no progress, **or** `external_iterations`; gate green | `verify_repairs[7]` -> escalate |
 | 8 | one critical-only pass (+ fixer if needed); gate green | `verify_repairs[8]` -> escalate |
-| 9 | `verify-gate.py check` green and PR created, or user stops | `verify_repairs[9]` -> escalate |
+| 9 | `verify-gate.py check` green and local draft ready, or user stops | `verify_repairs[9]` -> escalate |
 | 10 | handoff + analytics recorded; agent stops | - |
+
+## Role boundaries and trust
+
+- **Research:** read-only inspection in a fresh context; report evidence and paths, do not edit.
+- **Plan-only writing:** the parent and planning phase write plans and session docs; children never rewrite the plan or progress during implementation, and reviewers never edit.
+- **Scoped implementation:** an implementer edits only its task `Files:` block; the fixer edits only `ALLOWED_FILES` or the confirmed finding scope.
+- **Verified checks:** only the parent's gate run counts; children run narrowly scoped checks and never delete, skip or weaken tests, lint rules or `.llm/verify.json`.
+- **Conflicting writers:** run overlapping edits serially; use isolated worktrees only when the base is reachable and the host supports them. Parallel groups stay limited to disjoint `Files:` with no shared state.
+- **Trust layers:** host controls are preventive (native reviewer tool lists, Cursor `readonly: true`, T3 launch fields and permissions). Completion checks and fingerprints are post-run detection and block acceptance when inputs changed. Prompt text is advisory and never grants access or authorization. Human publication is outside the loop; a PR/MR draft is local only.
 
 ## Anti-repetition & plan-change findings
 

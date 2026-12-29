@@ -48,3 +48,23 @@ initialization the collector uses the user-level project directory under
 `~/.cursor/agentic-loop/telemetry/`. Set `CURSOR_LOOP_TELEMETRY_DIR` to override
 both locations. Old ledgers are left in place. Keep `.llm/telemetry/`,
 `.llm/verify/` and `.llm/loop-state*.json` out of version control.
+
+## Access controls and local handoff
+
+The installer marks reviewer agents (`plan-reviewer`, `reviewer`,
+`external-reviewer`) with `readonly: true` and keeps writers (`implementer`,
+`fixer`, `docs`, `bootstrap`) `readonly: false`. That frontmatter is a
+preventive host control; agent prompt text and tool names are advisory beyond
+it. Plan-only and session-doc writing stay with the parent, implementers edit
+only their task `Files:` block, fixers only `ALLOWED_FILES` or confirmed
+findings, and only the parent's gate run counts as verified checks. Overlapping
+writers run serially, or in an isolated worktree only when the base is reachable
+and the host supports it. Cursor has no review input-change detector, so the
+parent compares review inputs around a review (post-run detection) and discards
+a review whose inputs changed; a route mismatch or failed, partial or cancelled
+task keeps its outcome and reconciliation note in `progress.md`.
+
+The loop ends at a verified local draft: step 9 and `pr-only` write
+`.llm/verify/pr-body.md` and hand the branch, title, body and publication
+commands to a human. No agent creates a PR/MR or pushes, even with consent; a
+local commit needs explicit consent. Publication is a human action.

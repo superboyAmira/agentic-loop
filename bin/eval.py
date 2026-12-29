@@ -8,23 +8,26 @@
   eval.py report [--label L ...]
   eval.py compare LABEL_A LABEL_B
 
-Cases, runs and results live in ~/.claude/agentic-loop/evals/ - never in the skill repo, because
-plans and repo paths come from private projects. Each run replays the case's plan in a detached
-git worktree at the case's base commit via `/agentic-loop eval <plan>` (non-interactive), then
-measures objectively: verify gate, the case's acceptance commands, loop status, review yield,
-tokens and cost.
+Private cases, runs and results live under ~/.claude/agentic-loop/evals/ for Claude or
+~/Library/Application Support/agentic-loop/t3/data/evals/ for T3. Each attempt replays a
+plan in a detached worktree at the original base. Reports show end-to-end and first-pass
+success, verification, hidden checks, review yield, time and cost per success, partial
+token observations and missing evidence.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import os
+import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import time
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common import (  # noqa: E402
@@ -36,6 +39,7 @@ HOOKS = BIN.parent / "hooks"
 DEFAULT_RUNNER = ('claude -p "/agentic-loop eval {plan}" --output-format json '
                   '--permission-mode {permission_mode} --permission-prompts none --max-budget-usd {budget_usd}')
 DEFAULT_CONFIG = {"runner": DEFAULT_RUNNER, "permission_mode": "auto", "budget_usd": 20, "timeout_s": 7200}
+REAP_TIMEOUT_S = 5
 
 
 def home() -> Path:
@@ -67,6 +71,31 @@ def default_branch(root: Path) -> str:
     return "HEAD"
 
 
+def safe_origin(url):
+    """Strip credentials and query tokens from a remote URL before storing it locally."""
+    if not url:
+        return None
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return None
+    if not parts.netloc:
+        # Keep local paths and ordinary git@host:path remotes, omit ambiguous userinfo.
+        if re.match(r"^[^/@:]+:[^/@]*@", url):
+            return None
+        return url.split("?", 1)[0].split("#", 1)[0]
+    host = parts.hostname or ""
+    if ":" in host:
+        host = "[" + host + "]"
+    if port is not None:
+        host += ":" + str(port)
+    # Allow only the conventional Git service account. Other userinfo may contain a token.
+    if parts.scheme == "ssh" and parts.username == "git" and parts.password is None:
+        host = parts.username + "@" + host
+    return urlunsplit((parts.scheme, host, parts.path, "", ""))
+
+
 def cmd_record(args) -> int:
     root = project_root()
     plan = (root / args.plan).resolve()
@@ -82,7 +111,7 @@ def cmd_record(args) -> int:
     case_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(plan, case_dir / "plan.md")
     case = {
-        "id": args.id, "repo": str(root), "origin": git(root, "remote", "get-url", "origin"),
+        "id": args.id, "repo": str(root), "origin": safe_origin(git(root, "remote", "get-url", "origin")),
         "base_ref": base, "plan_name": plan.name, "acceptance": args.acceptance or [],
         "notes": args.notes, "recorded": now_iso(),
     }
@@ -115,11 +144,31 @@ def cmd_list(args) -> int:
 
 def _sh(cmd, cwd: Path, env=None, timeout=None):
     t0 = time.monotonic()
+    shell = isinstance(cmd, str)
+    # Own session/process group so a timeout can kill every descendant, not just the leader.
+    p = subprocess.Popen(cmd, cwd=cwd, env=env, shell=shell, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         start_new_session=True,
+                         executable=shutil.which("bash") if shell else None)
     try:
-        p = subprocess.run(cmd, cwd=cwd, env=env, shell=isinstance(cmd, str), capture_output=True,
-                           timeout=timeout, executable=shutil.which("bash") if isinstance(cmd, str) else None)
-        return p.returncode, p.stdout.decode(errors="replace"), p.stderr.decode(errors="replace"), time.monotonic() - t0
+        out, err = p.communicate(timeout=timeout)
+        return p.returncode, out.decode(errors="replace"), err.decode(errors="replace"), time.monotonic() - t0
     except subprocess.TimeoutExpired:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except OSError:
+            p.kill()
+        # The group is gone, but a detached descendant may still hold the inherited pipes open.
+        # Close them instead of draining them, then reap only the direct child with a bound.
+        for stream in (p.stdout, p.stderr):
+            if stream is not None:
+                try:
+                    stream.close()
+                except OSError:
+                    pass
+        try:
+            p.wait(timeout=REAP_TIMEOUT_S)
+        except subprocess.TimeoutExpired:
+            pass
         return None, "", f"timeout after {timeout}s", time.monotonic() - t0
 
 
@@ -131,46 +180,116 @@ def _json_out(cmd, cwd: Path, env) -> dict:
         return {}
 
 
+def _events(path: Path) -> list:
+    out = []
+    if not path.exists():
+        return out
+    for line in path.read_text(errors="replace").splitlines():
+        try:
+            item = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(item, dict):
+            out.append(item)
+    return out
+
+
+def _usage(entries, *keys):
+    values = [entry.get(key) for entry in entries for key in keys]
+    return sum(values) if values and None not in values else None
+
+
+def _observations(row, wt, t3, summary):
+    steps = summary.get("steps", [])
+    if t3:
+        entries = summary.get("children", [])
+        parent_keys, child_keys = (), ("inputTokens", "outputTokens")
+    else:
+        entries = steps
+        parent_keys, child_keys = ("parent_in", "parent_out"), ("sub_in", "sub_out")
+    parent = _usage(entries, *parent_keys) if parent_keys else None
+    child = _usage(entries, *child_keys)
+    observed = any(entry.get(k) is not None for entry in entries for k in parent_keys + child_keys)
+    row.update(tokens_parent=parent, tokens_subagents=child,
+               tokens_partial=observed and (parent is None or child is None))
+    directory = wt / ".llm" / "telemetry"
+    events = _events((directory / "t3" if t3 else directory) / "events.jsonl")
+    start = next((i for i in reversed(range(len(events))) if events[i].get("type") == "loop_init"), None)
+    events = events[start:]
+    waiting = any(e.get("type") == "status" and e.get("status") == "awaiting_user" for e in events)
+    row["human_intervention"] = waiting if waiting or start is not None else None
+    repairs = [e["regression"] for e in events if e.get("type") == "verify"
+               and e.get("repair") and isinstance(e.get("regression"), bool)]
+    row["regressions"] = sum(repairs) if repairs else None
+
+
 def run_case(case: dict, label: str, cfg: dict, keep: bool) -> dict:
     repo = Path(case["repo"])
     stamp = time.strftime("%Y%m%d-%H%M%S")
     run_dir = home() / "runs" / f"{case['id']}-{label}-{stamp}"
     wt = run_dir / "worktree"
     run_dir.mkdir(parents=True, exist_ok=True)
+    started = time.monotonic()
     row = {"case": case["id"], "label": label, "skill_version": skill_version(), "ts": now_iso(),
-           "run_dir": str(run_dir)}
+           "run_dir": str(run_dir), "wall_s": None}
+
+    def elapsed():
+        row["wall_s"] = round(time.monotonic() - started, 1)
 
     if not repo.exists():
         if not case.get("origin"):
             row["error"] = f"repo {repo} missing and no origin recorded"
+            elapsed()
             return row
         repo = run_dir / "clone"
         code, _, err, _ = _sh(["git", "clone", "--quiet", case["origin"], str(repo)], run_dir)
         if code != 0:
             row["error"] = f"clone failed: {err.strip()[:200]}"
+            elapsed()
             return row
     code, _, err, _ = _sh(["git", "worktree", "add", "--detach", str(wt), case["base_ref"]], repo)
     if code != 0:
         row["error"] = f"worktree failed: {err.strip()[:200]}"
+        elapsed()
         return row
 
     t3 = cfg.get("_t3")
     registered = False
     try:
         plan_rel = Path("docs") / "plans" / case["plan_name"]
+        rules = wt / ".llm" / "verify.json"
+        if (Path(case["plan_name"]).name != case["plan_name"] or
+                (wt / plan_rel).resolve() != wt.resolve() / plan_rel or
+                rules.resolve() != wt.resolve() / ".llm/verify.json"):
+            raise ValueError("unsafe evaluation input path")
         (wt / plan_rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(Path(case["_dir"]) / "plan.md", wt / plan_rel)
         env = dict(os.environ, AGENTIC_LOOP_EVAL="1", CLAUDE_LOOP_TELEMETRY_DIR=str(wt / ".llm" / "telemetry"))
+        vg = [sys.executable, str(BIN / "verify-gate.py"), "--root", str(wt)]
+        private = Path(case["_dir"]) / "verify.json"
+        if private.is_file():
+            rules.parent.mkdir(exist_ok=True)
+            rules.write_bytes(private.read_bytes())
+        if not rules.exists():
+            _sh(vg + ["init"], wt, env, timeout=30)
+        if _sh(vg + ["show"], wt, env, timeout=30)[0] != 0:
+            row["error"] = "invalid or missing verification rules before replay"
+            elapsed()
+            return row
+        original_rules = rules.read_bytes()
         if t3:
+            env["T3_LOOP_TELEMETRY_DIR"] = str(wt / ".llm/telemetry/t3")
             from t3_providers import preflight
             from t3_routing import profile, selected_profile
             try:
                 target = preflight(profile(selected_profile()))["parent"]
             except (OSError, ValueError, KeyError, subprocess.SubprocessError):
                 row["error"] = "T3 preflight failed, run the installer doctor for this profile"
+                elapsed()
                 return row
             if _sh(["t3", "project", "add", str(wt)], wt, env, timeout=30)[0] != 0:
                 row["error"] = "could not register isolated T3 evaluation project"
+                elapsed()
                 return row
             registered = True
             flags = ["t3", "thread", "start", "--provider", target["providerInstanceId"],
@@ -181,6 +300,7 @@ def run_case(case: dict, label: str, cfg: dict, keep: bool) -> dict:
             code, out, err, wall = _sh(flags + [str(wt), prompt], wt, env, timeout=int(cfg["timeout_s"]))
             if code in (None, 2):
                 keep = True
+                row.update(runner_exit=code, wall_s=round(wall, 1))
                 row["error"] = "T3 run timed out or needs input, retained isolated project"
                 return row
         else:
@@ -197,36 +317,47 @@ def run_case(case: dict, label: str, cfg: dict, keep: bool) -> dict:
             row["cost_usd"] = None
 
         # Objective checks, independent of what the loop claimed.
-        vg = [sys.executable, str(BIN / "verify-gate.py"), "--root", str(wt)]
-        if not (wt / ".llm" / "verify.json").exists():
-            _sh(vg + ["init"], wt, env)
+        if (rules.resolve() != wt.resolve() / ".llm/verify.json" or not rules.is_file()
+                or rules.read_bytes() != original_rules):
+            row["error"] = "verification rules changed during replay"
+            return row
         vcode, vout, _, _ = _sh(vg + ["run", "--label", "eval"], wt, env)
         (run_dir / "verify.json").write_text(vout)
         row["verify_pass"] = {0: True, 1: False}.get(vcode)
         acc = []
         for cmd in case.get("acceptance", []):
             acode, aout, aerr, _ = _sh(cmd, wt, env, timeout=int(cfg["timeout_s"]))
-            acc.append(acode == 0)
+            # None = unknown (timeout or infrastructure error), False = check failed, True = passed.
+            acc.append({0: True, 1: False}.get(acode))
             (run_dir / f"acceptance-{len(acc)}.log").write_text(aout + aerr)
-        row["acceptance_pass"] = all(acc) if acc else None
+        if not acc:
+            row["acceptance_pass"] = None
+        elif all(v is True for v in acc):
+            row["acceptance_pass"] = True
+        elif any(v is False for v in acc):
+            row["acceptance_pass"] = False
+        else:
+            row["acceptance_pass"] = None
 
-        state = read_json(wt / ".llm" / "loop-state.json", {}) or {}
+        state_path = wt / ".llm" / "loop-state.json"
+        state = read_json(state_path, None)
+        state = state if isinstance(state, dict) else {}
         row["loop_status"] = state.get("status")
-        row["open_findings"] = sum(1 for f in state.get("open_findings", []) if f.get("status") == "open")
-        row["counters"] = state.get("counters", {})
+        findings = state.get("open_findings")
+        row["open_findings"] = (sum(1 for f in findings if f.get("status") == "open")
+                                if isinstance(findings, list) and all(
+                                    isinstance(f, dict) and f.get("status") in ("open", "closed") for f in findings)
+                                else None)
+        counters = state.get("counters")
+        row["counters"] = counters if isinstance(counters, dict) else None
         summ = _json_out([sys.executable, str(HOOKS / "telemetry-report.py"), "summary", "--json"], wt, env)
-        steps = summ.get("steps", [])
-        row["tokens_parent"] = sum((s.get("parent_in") or 0) + (s.get("parent_out") or 0) for s in steps)
-        row["tokens_subagents"] = sum((s.get("sub_in") or 0) + (s.get("sub_out") or 0) for s in steps)
-        if t3:
-            children = summ.get("children", [])
-            row["tokens_parent"] = None
-            usage = [c.get(k) for c in children for k in ("inputTokens", "outputTokens")]
-            row["tokens_subagents"] = sum(usage) if usage and None not in usage else None
-        row["findings_total"] = sum(s.get("findings_total", 0) for s in steps)
-        row["findings_accepted"] = sum(s.get("findings_accepted", 0) for s in steps)
-        row["verify_red_runs"] = sum(s.get("verify_red", 0) for s in steps)
-        row["limit_hits"] = len(summ.get("limit_hits", []))
+        steps = summ.get("steps") if isinstance(summ.get("steps"), list) else None
+        _observations(row, wt, t3, summ)
+        row["findings_total"] = sum(s.get("findings_total", 0) for s in steps) if steps is not None else None
+        row["findings_accepted"] = sum(s.get("findings_accepted", 0) for s in steps) if steps is not None else None
+        row["verify_red_runs"] = _usage(steps, "verify_red") if steps else None
+        hits = summ.get("limit_hits")
+        row["limit_hits"] = len(hits) if isinstance(hits, list) else None
         status = git(wt, "status", "--porcelain", "--", ".",
                      *[f":(exclude){p}" for p in DEFAULT_FINGERPRINT_EXCLUDE])
         row["files_changed"] = len(status.splitlines()) if status else 0
@@ -265,7 +396,13 @@ def cmd_run(args) -> int:
     results = home() / "results.jsonl"
     for case in cases:
         print(f"→ {case['id']} [{label}]")
-        row = run_case(case, label, cfg, args.keep)
+        started = time.monotonic()
+        try:
+            row = run_case(case, label, cfg, args.keep)
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+            # Count the attempt and continue without copying private command lines into results.
+            row = {"case": case["id"], "label": label, "ts": now_iso(), "skill_version": skill_version(),
+                   "wall_s": round(time.monotonic() - started, 1), "error": type(exc).__name__}
         with results.open("a") as fh:
             fh.write(json.dumps(row, ensure_ascii=False) + "\n")
         print("  " + json.dumps({k: row.get(k) for k in ("error", "verify_pass", "acceptance_pass", "loop_status",
@@ -274,29 +411,113 @@ def cmd_run(args) -> int:
     return 0
 
 
+RETRY_COUNTERS = ("task_retries", "verify_repairs", "replan_cycles")
+
+
+def _success(r: dict) -> bool:
+    """End-to-end success: clean exit, green gate and acceptance, done, no open issues."""
+    return (not r.get("error") and r.get("runner_exit") == 0 and r.get("verify_pass") is True
+            and r.get("acceptance_pass") is True and r.get("loop_status") == "done"
+            and type(r.get("open_findings")) is int and r["open_findings"] == 0)
+
+
+def _intervention(r: dict):
+    value = r.get("human_intervention")
+    return value if isinstance(value, bool) else None
+
+
+def _retry(r: dict):
+    """True/False when observable, None when retry/limit evidence is missing (legacy or error rows)."""
+    counters, hits = r.get("counters"), r.get("limit_hits")
+    if not isinstance(counters, dict) or not isinstance(hits, (int, float)):
+        return None
+    for key in RETRY_COUNTERS:
+        scopes = counters.get(key)
+        if isinstance(scopes, dict) and any(isinstance(n, (int, float)) and n > 0 for n in scopes.values()):
+            return True
+    if hits > 0:
+        return True
+    return False
+
+
+def _escaped(r: dict):
+    """Hidden acceptance failure on a run the loop declared done; None when not observable."""
+    if r.get("loop_status") != "done" or r.get("acceptance_pass") is None:
+        return None
+    return r.get("acceptance_pass") is False
+
+
 def _agg(rows: list) -> dict:
-    def rate(key):
-        vals = [r[key] for r in rows if r.get(key) is not None]
-        return (sum(1 for v in vals if v) / len(vals)) if vals else None
+    denoms = {}
+
+    def rate(key, pred=None):
+        def value(r):
+            return pred(r) if pred else r.get(key)
+        vals = [v for v in map(value, rows) if v is not None]
+        count = sum(1 for v in vals if v)
+        denoms[key] = (count, len(vals))
+        return count / len(vals) if vals else None
 
     def mean(key):
         vals = [r[key] for r in rows if isinstance(r.get(key), (int, float))]
         return (sum(vals) / len(vals)) if vals else None
 
+    def first_pass(r):
+        if _success(r):
+            return _retry(r) is False and _intervention(r) is False and r.get("verify_red_runs") == 0
+        return False
+
+    # Unconditional outcome ratios: every attempt, including errors, timeouts and missing evidence,
+    # is in the denominator.
+    success = rate("success", _success)
+    first_pass_rate = rate("first_pass", first_pass)
+
     ft = sum(r.get("findings_total") or 0 for r in rows)
     fa = sum(r.get("findings_accepted") or 0 for r in rows)
+    denoms["finding_acceptance"] = (fa, ft)
+    successes = denoms["success"][0]
+    wall = [r["wall_s"] for r in rows if isinstance(r.get("wall_s"), (int, float))]
+    cost = [r["cost_usd"] for r in rows if isinstance(r.get("cost_usd"), (int, float))]
+    # Totals per success include failed attempts' observed spend; unknown on any attempt -> unknown.
+    time_per_success = (sum(wall) / successes) if successes and len(wall) == len(rows) else None
+    cost_per_success = (sum(cost) / successes) if successes and len(cost) == len(rows) else None
+    missing_by = {}
+    missing = 0
+    for row in rows:
+        observations = dict(row, intervention=_intervention(row), escaped_defects=_escaped(row))
+        incomplete = False
+        for key in ("verify_pass", "acceptance_pass", "loop_status", "open_findings", "runner_exit",
+                    "cost_usd", "wall_s", "tokens_total", "intervention", "regressions", "escaped_defects",
+                    "counters", "limit_hits"):
+            if observations.get(key) is None:
+                missing_by[key] = missing_by.get(key, 0) + 1
+                incomplete = True
+        missing += int(incomplete)
     return {
         "runs": len(rows),
         # harness failure, or the runner exited non-zero / timed out (runner_exit None)
         "errors": sum(1 for r in rows if r.get("error") or ("runner_exit" in r and r["runner_exit"] != 0)),
+        "success": success,
+        "first_pass": first_pass_rate,
+        "intervention": rate("intervention", _intervention),
+        "retry": rate("retry", _retry),
+        "regressions": rate("regressions", lambda r: None if r.get("regressions") is None
+                            else r["regressions"] > 0),
         "verify_pass": rate("verify_pass"),
         "acceptance_pass": rate("acceptance_pass"),
         "finished": (sum(1 for r in rows if r.get("loop_status") == "done") / len(rows)) if rows else None,
-        "cost_usd": mean("cost_usd"),
-        "tokens": mean("tokens_total"),
-        "wall_s": mean("wall_s"),
+        "escaped_defects": rate("escaped_defects", _escaped),
         "finding_acceptance": (fa / ft) if ft else None,
         "open_findings": mean("open_findings"),
+        "cost_usd": mean("cost_usd"),
+        "cost_per_success": cost_per_success,
+        "tokens": mean("tokens_total"),
+        "tokens_partial": sum(1 for r in rows if r.get("tokens_partial") is True),
+        "wall_s": mean("wall_s"),
+        "time_per_success": time_per_success,
+        "missing": missing,
+        "counts": denoms,
+        "missing_by": missing_by,
     }
 
 
@@ -307,29 +528,43 @@ def _rows(labels=None) -> list:
             r = json.loads(line)
         except ValueError:
             continue
-        has_tokens = r.get("tokens_parent") is not None or r.get("tokens_subagents") is not None
-        r["tokens_total"] = ((r.get("tokens_parent") or 0) + (r.get("tokens_subagents") or 0)) if has_tokens else None
+        if not isinstance(r, dict):
+            continue
+        p, s = r.get("tokens_parent"), r.get("tokens_subagents")
+        has_tokens = p is not None or s is not None
+        # Legacy records lack the partial marker; a one-sided count is still partial.
+        r["tokens_partial"] = bool(r.get("tokens_partial")) or (has_tokens and (p is None or s is None))
+        r["tokens_total"] = p + s if has_tokens and not r["tokens_partial"] else None
         if not labels or r.get("label") in labels:
             rows.append(r)
     return rows
 
 
-def _fmt(key, v):
+def _fmt(key, v, counts=None):
     if v is None:
-        return "n/a"
-    if key in ("verify_pass", "acceptance_pass", "finished", "finding_acceptance"):
-        return f"{100 * v:.0f}%"
-    if key == "cost_usd":
+        return "n/a (unknown)"
+    if key in ("verify_pass", "acceptance_pass", "finished", "finding_acceptance", "success", "first_pass",
+               "intervention", "retry", "regressions", "escaped_defects"):
+        text = f"{100 * v:.0f}%"
+        if counts and key in counts:
+            n, d = counts[key]
+            text += f" ({n}/{d})"
+        return text
+    if key == "missing_by":
+        return json.dumps(v, sort_keys=True)
+    if key in ("cost_usd", "cost_per_success"):
         return f"${v:.2f}"
     if key == "tokens":
         return f"{v / 1e6:.1f}M"
-    if key == "wall_s":
+    if key in ("wall_s", "time_per_success"):
         return f"{v / 60:.0f}m"
     return f"{v:.1f}" if isinstance(v, float) else str(v)
 
 
-METRICS = ["runs", "errors", "verify_pass", "acceptance_pass", "finished", "cost_usd", "tokens", "wall_s",
-           "finding_acceptance", "open_findings"]
+METRICS = ["runs", "errors", "success", "first_pass", "intervention", "retry", "regressions", "verify_pass",
+           "acceptance_pass", "finished", "escaped_defects", "finding_acceptance", "open_findings",
+           "cost_usd", "cost_per_success", "tokens", "tokens_partial", "wall_s", "time_per_success",
+           "missing", "missing_by"]
 
 
 def cmd_report(args) -> int:
@@ -342,7 +577,7 @@ def cmd_report(args) -> int:
     print("|---" * (len(METRICS) + 1) + "|")
     for label in labels:
         a = _agg([r for r in rows if r["label"] == label])
-        print(f"| {label} | " + " | ".join(_fmt(k, a[k]) for k in METRICS) + " |")
+        print(f"| {label} | " + " | ".join(_fmt(k, a[k], a.get("counts")) for k in METRICS) + " |")
     return 0
 
 
@@ -358,7 +593,7 @@ def cmd_compare(args) -> int:
     print(f"| Metric | {args.a} | {args.b} |")
     print("|---|---|---|")
     for k in METRICS:
-        print(f"| {k} | {_fmt(k, a[k])} | {_fmt(k, b[k])} |")
+        print(f"| {k} | {_fmt(k, a[k], a.get('counts'))} | {_fmt(k, b[k], b.get('counts'))} |")
     return 0
 
 

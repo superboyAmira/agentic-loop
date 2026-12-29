@@ -1,0 +1,471 @@
+{
+  "version": 1,
+  "generated": "2026-12-28",
+  "module": "agentic-loop",
+  "documents": [
+    {
+      "id": "readme",
+      "path": "README.md",
+      "title": "Agentic Loop overview",
+      "summary": "Project entry point. Describes the shared quick and full modes, the -1 through 10 step pipeline, per-client installers (Claude Code, T3 Code, Cursor) with standard and WB profiles, and the maintainer publishing workflow.",
+      "tags": ["overview", "install", "pipeline"],
+      "related": ["agents-guide", "claude-guide", "t3-guide", "cursor-guide"]
+    },
+    {
+      "id": "agents-guide",
+      "path": "AGENTS.md",
+      "title": "Working in Agentic Loop",
+      "summary": "Shared repository rules for all agent hosts: task intake, evidence requirements by work size, source-location map, evidence and authority rules, the canonical verification command list, Agentic Loop run rules and handoff protocol.",
+      "tags": ["rules", "verification", "workflow"],
+      "related": ["claude-guide", "antigravity-guide"]
+    },
+    {
+      "id": "claude-guide",
+      "path": "CLAUDE.md",
+      "title": "Claude Code in Agentic Loop",
+      "summary": "Claude Code host instructions importing AGENTS.md: path selection, native skill invocation, child delegation through agentic-loop-* subagent types, installer and sync-from-local maintenance, memory guidance.",
+      "tags": ["host", "claude-code", "delegation"],
+      "related": ["agents-guide", "orchestrator-skill"]
+    },
+    {
+      "id": "antigravity-guide",
+      "path": "ANTIGRAVITY.md",
+      "title": "Antigravity host instructions",
+      "summary": "Host-specific guidance for the Antigravity client, layered on the shared AGENTS.md rules.",
+      "tags": ["host"],
+      "related": ["agents-guide"]
+    },
+    {
+      "id": "changelog",
+      "path": "CHANGELOG.md",
+      "title": "Changelog",
+      "summary": "Version history of the project following keep-a-changelog conventions.",
+      "tags": ["history", "release"],
+      "related": ["readme"]
+    },
+    {
+      "id": "orchestrator-skill",
+      "path": "claude/skills/agentic-loop/SKILL.md",
+      "title": "Native Agentic Loop orchestrator skill",
+      "summary": "Claude Code skill that drives the full step -1 through 10 loop: startup, state management through loop-state.py, stage gating, review phases and handoff. Canonical source for the native workflow.",
+      "tags": ["skill", "orchestrator", "claude-code"],
+      "related": ["phases", "claude-guide", "loop-state-bin"]
+    },
+    {
+      "id": "skill-brainstorm",
+      "path": "claude/skills/agentic-loop-brainstorm/SKILL.md",
+      "title": "Brainstorm skill",
+      "summary": "Claude Code skill for collaborative design dialogue before implementation (step 1).",
+      "tags": ["skill", "planning"],
+      "related": ["orchestrator-skill"]
+    },
+    {
+      "id": "skill-plan-make",
+      "path": "claude/skills/agentic-loop-plan-make/SKILL.md",
+      "title": "Plan Make skill",
+      "summary": "Claude Code skill producing the structured implementation plan (step 2), with a plan template reference.",
+      "tags": ["skill", "planning"],
+      "related": ["orchestrator-skill", "plan-template"]
+    },
+    {
+      "id": "skill-plan-exec",
+      "path": "claude/skills/agentic-loop-plan-exec/SKILL.md",
+      "title": "Plan Exec skill",
+      "summary": "Claude Code skill executing the plan in batches with per-batch verification (step 4), with a task-prompt reference for delegated implementers.",
+      "tags": ["skill", "execution"],
+      "related": ["orchestrator-skill", "task-prompt"]
+    },
+    {
+      "id": "skill-review",
+      "path": "claude/skills/agentic-loop-review/SKILL.md",
+      "title": "Review skill",
+      "summary": "Claude Code skill running the multi-phase review (steps 5-8) with fixer and reviewer references.",
+      "tags": ["skill", "review"],
+      "related": ["orchestrator-skill", "reviewers-ref", "fixer-ref"]
+    },
+    {
+      "id": "skill-docs-pr",
+      "path": "claude/skills/agentic-loop-docs-pr/SKILL.md",
+      "title": "Documentation and local draft skill",
+      "summary": "Claude Code skill for documentation updates and local drafts (step 9). Only a human publishes.",
+      "tags": ["skill", "docs", "pr"],
+      "related": ["orchestrator-skill"]
+    },
+    {
+      "id": "routing-map",
+      "path": "claude/skills/agentic-loop/references/model-routing.md",
+      "title": "Standard model routing map",
+      "summary": "Canonical map of child roles to concrete model IDs and effort levels for the standard profile. Consumed by check-models.py for generated defaults.",
+      "tags": ["routing", "models"],
+      "related": ["routing-map-wb", "check-models-bin"]
+    },
+    {
+      "id": "routing-map-wb",
+      "path": "claude/skills/agentic-loop/references/model-routing.wb.md",
+      "title": "WB model routing map",
+      "summary": "Corporate WB-profile routing map: AI Gateway requirement and role-to-model assignments for corporate machines.",
+      "tags": ["routing", "models", "wb"],
+      "related": ["routing-map"]
+    },
+    {
+      "id": "verify-gate-doc",
+      "path": "claude/skills/agentic-loop/references/verify-gate.md",
+      "title": "Verify gate reference",
+      "summary": "Explains the deterministic verification gate: .llm/verify.json schema, command preflight and run/check/show/manifest commands, fingerprints and exit codes.",
+      "tags": ["verification", "gate"],
+      "related": ["verify-gate-bin", "agents-guide"]
+    },
+    {
+      "id": "limits-doc",
+      "path": "claude/skills/agentic-loop/references/limits.md",
+      "title": "Loop limits reference",
+      "summary": "Retry caps, counter rules and escalation behavior for loop stages, mirrored under skills/agentic-loop/references/.",
+      "tags": ["limits", "workflow"],
+      "related": ["loop-state-bin", "limits-doc-shared"]
+    },
+    {
+      "id": "step-minus-one-doc",
+      "path": "claude/skills/agentic-loop/references/step-minus-one.md",
+      "title": "Step -1 markup bootstrap reference",
+      "summary": "Instructions for the repository markup bootstrap that creates .llm/manifest.json and .llm/verify.json.",
+      "tags": ["bootstrap", "manifest"],
+      "related": ["orchestrator-skill"]
+    },
+    {
+      "id": "agents-bootstrap",
+      "path": "agents/agentic-loop-bootstrap.md",
+      "title": "Bootstrap subagent brief",
+      "summary": "Child brief for the Step -1 markup bootstrap subagent: scans an unindexed repository and writes .llm artifacts.",
+      "tags": ["agent", "bootstrap"],
+      "related": ["step-minus-one-doc"]
+    },
+    {
+      "id": "agents-implementer",
+      "path": "agents/agentic-loop-implementer.md",
+      "title": "Implementer subagent brief",
+      "summary": "Child brief for executing one plan task or quick fix in a fresh context with scoped tests.",
+      "tags": ["agent", "implementation"],
+      "related": ["task-prompt"]
+    },
+    {
+      "id": "agents-reviewers",
+      "path": "agents/agentic-loop-implementation.md",
+      "title": "Implementation reviewer brief",
+      "summary": "Review lens checking code against the plan; one of the parallel Agent Review reviewers.",
+      "tags": ["agent", "review"],
+      "related": ["reviewers-ref"]
+    },
+    {
+      "id": "agents-external-review",
+      "path": "agents/agentic-loop-external-review.md",
+      "title": "External review brief",
+      "summary": "Adversarial second-opinion reviewer for step 7, running on the strongest available model.",
+      "tags": ["agent", "review"],
+      "related": ["orchestrator-skill"]
+    },
+    {
+      "id": "agents-fixer",
+      "path": "agents/agentic-loop-fixer.md",
+      "title": "Fixer subagent brief",
+      "summary": "Applies confirmed review findings and repairs a red verify gate, rejecting false positives.",
+      "tags": ["agent", "fix"],
+      "related": ["fixer-ref"]
+    },
+    {
+      "id": "loop-state-bin",
+      "path": "bin/loop-state.py",
+      "title": "Loop state script",
+      "summary": "Sole writer of .llm/loop-state.json: start, finish, checkpoint, show and counter management for loop stages.",
+      "tags": ["state", "script"],
+      "related": ["workflow-lib", "verify-gate-bin"]
+    },
+    {
+      "id": "verify-gate-bin",
+      "path": "bin/verify-gate.py",
+      "title": "Verify gate script",
+      "summary": "Deterministic build/vet/lint/test gate driven by .llm/verify.json: command preflight, init, run, check, show and manifest commands with fingerprints and partial-run handling.",
+      "tags": ["verification", "gate", "script"],
+      "related": ["verify-gate-doc", "workflow-lib"]
+    },
+    {
+      "id": "check-models-bin",
+      "path": "bin/check-models.py",
+      "title": "Model routing validator",
+      "summary": "Validates routing maps and fixes generated model and effort defaults in skill sources.",
+      "tags": ["routing", "validation", "script"],
+      "related": ["routing-map", "routing-map-wb"]
+    },
+    {
+      "id": "skill-pack-bin",
+      "path": "bin/skill_pack.py",
+      "title": "Skill pack renderer",
+      "summary": "Renders the shared skill and agent sources into per-client packs for T3 Code and Cursor from templates/phases.md and dispatch templates.",
+      "tags": ["renderer", "generator"],
+      "related": ["phases", "t3-skills-bin"]
+    },
+    {
+      "id": "workflow-lib",
+      "path": "bin/_workflow.py",
+      "title": "Shared workflow library",
+      "summary": "Shared Python library for the bin scripts: workflow constants and helpers used by state and gate scripts.",
+      "tags": ["library", "python"],
+      "related": ["loop-state-bin", "verify-gate-bin"]
+    },
+    {
+      "id": "phases",
+      "path": "templates/phases.md",
+      "title": "Phase templates",
+      "summary": "Canonical phase descriptions rendered into client skill packs; single source for generated T3 and Cursor skills.",
+      "tags": ["template", "rendering"],
+      "related": ["skill-pack-bin", "t3-dispatch"]
+    },
+    {
+      "id": "claude-install",
+      "path": "claude/install.sh",
+      "title": "Claude Code installer",
+      "summary": "Copies repository sources into the configured Claude home, merges telemetry hooks and supports --company wb and --uninstall.",
+      "tags": ["install", "claude-code"],
+      "related": ["claude-guide", "readme"]
+    },
+    {
+      "id": "t3-install",
+      "path": "t3code/install.sh",
+      "title": "T3 Code installer (macOS)",
+      "summary": "Installs the Agentic Loop skill pack for T3 Code on macOS; checks dependencies and profile, supports --company wb.",
+      "tags": ["install", "t3-code"],
+      "related": ["t3-guide", "t3-skills-bin"]
+    },
+    {
+      "id": "cursor-install",
+      "path": "cursor/install.sh",
+      "title": "Cursor installer",
+      "summary": "Renders and installs the six skills and twelve custom agents for Cursor from shared sources.",
+      "tags": ["install", "cursor"],
+      "related": ["cursor-guide"]
+    },
+    {
+      "id": "t3-guide",
+      "path": "t3code/README.md",
+      "title": "T3 Code guide",
+      "summary": "Installation, recovery and dispatch contract for the T3 Code client on macOS, including WB corporate profile details.",
+      "tags": ["host", "t3-code", "guide"],
+      "related": ["t3-install", "t3-dispatch"]
+    },
+    {
+      "id": "cursor-guide",
+      "path": "cursor/README.md",
+      "title": "Cursor guide",
+      "summary": "Cursor adapter installation, migration and telemetry notes.",
+      "tags": ["host", "cursor", "guide"],
+      "related": ["cursor-install"]
+    },
+    {
+      "id": "t3-dispatch",
+      "path": "t3code/templates/dispatch.md",
+      "title": "T3 dispatch contract",
+      "summary": "Template defining how the T3 parent delegates to children: capability validation, job reconciliation and report cadence.",
+      "tags": ["template", "dispatch", "t3-code"],
+      "related": ["t3-guide", "t3-dispatch-bin"]
+    },
+    {
+      "id": "t3-dispatch-bin",
+      "path": "t3code/bin/t3_dispatch.py",
+      "title": "T3 dispatch script",
+      "summary": "Implements the T3 dispatch contract: builds and tracks delegated child jobs.",
+      "tags": ["script", "t3-code"],
+      "related": ["t3-dispatch"]
+    },
+    {
+      "id": "t3-providers-bin",
+      "path": "t3code/bin/t3_providers.py",
+      "title": "T3 provider checks",
+      "summary": "Provider and gateway checks for the T3 client, including the WB AI Gateway route.",
+      "tags": ["script", "providers", "t3-code"],
+      "related": ["t3-routing-bin"]
+    },
+    {
+      "id": "t3-routing-bin",
+      "path": "t3code/bin/t3_routing.py",
+      "title": "T3 routing script",
+      "summary": "Resolves T3 client roles to models from the routing maps.",
+      "tags": ["script", "routing", "t3-code"],
+      "related": ["routing-map", "t3-guide"]
+    },
+    {
+      "id": "routing-doc-shared",
+      "path": "skills/agentic-loop/references/model-routing.md",
+      "title": "Shared standard routing map",
+      "summary": "Shared copy of the standard routing map consumed by the generated skill packs.",
+      "tags": ["routing", "shared"],
+      "related": ["routing-map"]
+    },
+    {
+      "id": "routing-doc-wb-shared",
+      "path": "skills/agentic-loop/references/model-routing.wb.md",
+      "title": "Shared WB routing map",
+      "summary": "Shared copy of the WB-profile routing map consumed by the generated skill packs.",
+      "tags": ["routing", "shared", "wb"],
+      "related": ["routing-map-wb"]
+    },
+    {
+      "id": "hooks-telemetry",
+      "path": "hooks/_analytics.py",
+      "title": "Shared telemetry analytics",
+      "summary": "Shared analytics library for telemetry collection scripts across clients, with ledger and watcher modules beside it.",
+      "tags": ["telemetry", "hooks"],
+      "related": ["telemetry-report-bin"]
+    },
+    {
+      "id": "telemetry-report-bin",
+      "path": "hooks/telemetry-report.py",
+      "title": "Telemetry report script",
+      "summary": "Generates reports from the collected telemetry ledgers.",
+      "tags": ["telemetry", "report"],
+      "related": ["hooks-telemetry"]
+    },
+    {
+      "id": "test-pipeline",
+      "path": "tests/test_pipeline.py",
+      "title": "Pipeline tests",
+      "summary": "Tests for installer, routing, telemetry and HUD behavior.",
+      "tags": ["tests"],
+      "related": ["test-efficiency", "claude-install"]
+    },
+    {
+      "id": "test-efficiency",
+      "path": "tests/test_efficiency.py",
+      "title": "Efficiency tests",
+      "summary": "Tests for verify gate, retry and checkpoint cases.",
+      "tags": ["tests", "verification"],
+      "related": ["test-pipeline", "verify-gate-bin"]
+    },
+    {
+      "id": "test-t3",
+      "path": "tests/test_t3.py",
+      "title": "T3 tests",
+      "summary": "Offline tests for the T3 Code client scripts and skill rendering.",
+      "tags": ["tests", "t3-code"],
+      "related": ["test-cursor"]
+    },
+    {
+      "id": "test-cursor",
+      "path": "tests/test_cursor.py",
+      "title": "Cursor tests",
+      "summary": "Offline tests for the Cursor installer and rendering.",
+      "tags": ["tests", "cursor"],
+      "related": ["test-t3"]
+    },
+    {
+      "id": "evals-readme",
+      "path": "evals/README.md",
+      "title": "Evaluations README",
+      "summary": "Offline calibration, private case storage, isolated replay, denominators and limitations.",
+      "tags": ["evals"],
+      "related": ["eval-bin", "eval-calibration"]
+    },
+    {
+      "id": "eval-calibration",
+      "path": "evals/calibrate.py",
+      "title": "Offline Go case calibration",
+      "summary": "Validate held-out Go tests against the fixed commit and its first parent before recording a local case.",
+      "tags": ["evals", "script"],
+      "related": ["evals-readme", "eval-bin"]
+    },
+    {
+      "id": "eval-bin",
+      "path": "bin/eval.py",
+      "title": "Eval runner",
+      "summary": "Script driving harness evaluations.",
+      "tags": ["evals", "script"],
+      "related": ["evals-readme"]
+    },
+    {
+      "id": "plan-template",
+      "path": "claude/skills/agentic-loop-plan-make/references/plan-template.md",
+      "title": "Plan template",
+      "related": [
+        "skill-plan-make"
+      ]
+    },
+    {
+      "id": "task-prompt",
+      "path": "claude/skills/agentic-loop-plan-exec/references/task-prompt.md",
+      "title": "Implementation task prompts",
+      "related": [
+        "skill-plan-exec"
+      ]
+    },
+    {
+      "id": "reviewers-ref",
+      "path": "claude/skills/agentic-loop-review/references/reviewers.md",
+      "title": "Review responsibilities",
+      "related": [
+        "skill-review"
+      ]
+    },
+    {
+      "id": "fixer-ref",
+      "path": "claude/skills/agentic-loop-review/references/fixer.md",
+      "title": "Review fixes",
+      "related": [
+        "skill-review"
+      ]
+    },
+    {
+      "id": "limits-doc-shared",
+      "path": "skills/agentic-loop/references/limits.md",
+      "title": "Shared loop limits",
+      "related": [
+        "limits-doc"
+      ]
+    },
+    {
+      "id": "t3-skills-bin",
+      "path": "t3code/bin/t3_skills.py",
+      "title": "T3 skill rendering",
+      "related": [
+        "t3-install"
+      ]
+    },
+    {
+      "id": "test-access-policy",
+      "path": "tests/test_access_policy.py",
+      "title": "Role boundaries and review input integrity",
+      "related": [
+        "t3-dispatch-bin"
+      ]
+    },
+    {
+      "id": "test-calibration",
+      "path": "tests/test_calibration.py",
+      "title": "Offline Go calibration tests",
+      "related": [
+        "eval-calibration"
+      ]
+    },
+    {
+      "id": "test-eval-outcomes",
+      "path": "tests/test_eval_outcomes.py",
+      "title": "Replay outcomes and missing evidence",
+      "related": [
+        "eval-bin"
+      ]
+    },
+    {
+      "id": "test-manifest",
+      "path": "tests/test_manifest_check.py",
+      "title": "Read-only manifest validation",
+      "related": [
+        "verify-gate-bin"
+      ]
+    },
+    {
+      "id": "test-verify-policy",
+      "path": "tests/test_verify_policy.py",
+      "title": "Verification command preflight",
+      "related": [
+        "verify-gate-bin"
+      ]
+    }
+  ]
+}

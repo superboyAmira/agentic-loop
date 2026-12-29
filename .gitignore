@@ -4,3 +4,9 @@
 __pycache__/
 *.pyc
 /.omc
+.llm/telemetry/
+.llm/verify/
+.llm/loop-state.json
+.llm/loop-state.*.json
+.llm/t3.lock
+docs/agentic/

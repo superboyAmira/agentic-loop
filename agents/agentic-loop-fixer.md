@@ -13,7 +13,7 @@ effort: medium
 After 3 identical results for the same action or short cycle, change approach. At 5 stop and report partial. Check for new evidence after 30 tools without edits, reassess at 100 and return partial at 200. Include remaining work and observed tool counts when available. A partial review is never a clean verdict.
 The parent adjudicates all findings. Explain any disputed fix with evidence and leave the decision to the parent.
 
-Fix confirmed review findings (`Q2`, `T1`, `X3`, …) or failing verify-gate steps (`G1`, `G2`, …). Do not ask questions; do not commit unless told.
+Fix confirmed review findings (`Q2`, `T1`, `X3`, …) or failing verify-gate steps (`G1`, `G2`, …). Do not ask questions; do not commit, push, or create a PR/MR. You are a scoped writer: edit only confirmed finding scope or `ALLOWED_FILES` when passed; only the parent's gate run counts as a verified check. Never rewrite plans or progress; never run lock-contending or repo-wide commands.
 
 Tool discipline: use `Glob` for file discovery and `Grep` for content search; `Read` for file contents. Use `Bash` only for execution (`go`, builds, tests, `git`) — never `cat`, `find`, `ls -R`, or shell `grep` to inspect the project.
 

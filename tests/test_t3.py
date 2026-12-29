@@ -442,23 +442,42 @@ class Home(unittest.TestCase):
         runner = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(runner)
         (self.project / "plan.md").write_text("Fixture")
+        write(self.project / "verify.json", {"steps": [{"name": "test", "cmd": "true"}]})
         case = dict(id="fixture", repo=str(self.project), base_ref="HEAD", _dir=str(self.project),
                     plan_name="fixture.md")
         target = routes.profile("wb")["targets"]["parent"]
         bound = routes.bind(target, catalogs(routes.profile("wb"))["codex"])
+        checked = []
+
+        def fake_sh(cmd, cwd, env=None, timeout=None):
+            if cmd[:3] in (["git", "worktree", "add"], ["t3", "project", "add"]):
+                return 0, "", "", 0
+            if isinstance(cmd, list) and cmd[1].endswith("verify-gate.py") and cmd[-1] == "show":
+                checked.append(cmd)
+                return 0, "", "", 0
+            if cmd[:3] == ["t3", "thread", "start"]:
+                return None, "", "", 1
+            raise AssertionError(f"unexpected command: {cmd}")
+
         with patch.object(runner, "home", return_value=self.home / "eval"), \
                 patch.object(routes, "selected_profile", return_value="wb"), \
                 patch.object(providers, "preflight", return_value={"parent": bound}) as preflight, \
-                patch.object(runner, "_sh", side_effect=[(0, "", "", 0), (0, "", "", 0),
-                                                         (None, "", "", 1)]) as shell:
+                patch.object(runner, "_sh", side_effect=fake_sh) as shell:
             row = runner.run_case(case, "label", {"_t3": True, "timeout_s": 1}, False)
             preflight.assert_called_once_with(routes.profile("wb"))
             self.assertIn("retained", row["error"])
+            self.assertIsNone(row["runner_exit"])
+            self.assertIsInstance(row["wall_s"], (int, float))
+            self.assertEqual(row["wall_s"], 1.0)
+            self.assertEqual(len(checked), 1)
+            self.assertEqual(checked[0][2:4], ["--root", str(Path(row["run_dir"]) / "worktree")])
             command = shell.call_args[0][0]
             self.assertEqual(command[:3], ["t3", "thread", "start"])
             self.assertIn(target["model"], command)
             self.assertEqual(command[-1], "$agentic-loop-t3 eval docs/plans/fixture.md")
             self.assertTrue((Path(row["run_dir"]) / "worktree").is_dir())
+            calls = [call.args[0] for call in shell.call_args_list]
+            self.assertLess(calls.index(checked[0]), calls.index(command))
 
     def test_clean_wb_install_and_adopt(self):
         spec = routes.profile("wb")

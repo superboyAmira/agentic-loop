@@ -1,16 +1,84 @@
 """T3 child reservations. Only loop-state.py persists these transitions."""
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-from _common import append_ledger_event
+from _common import DEFAULT_FINGERPRINT_EXCLUDE, append_ledger_event, tree_fingerprint
 from t3_providers import preflight
 from t3_routing import ROOT, profile, require, resolve, selected_profile
+
+REVIEW_ROLES = ("reviewer", "external-reviewer", "plan-reviewer")
+
+
+def launch_policy(role):
+    """Explicit least-privilege T3 launch fields; prompt text is only advisory.
+
+    T3 has no literal read-only runtime mode: reviews use role review with plan
+    interaction mode. Pin the runtime to avoid inheriting parent access. Full access is never
+    requested automatically and needs a deliberate user choice.
+    """
+    if role in REVIEW_ROLES:
+        return {"role": "review", "interactionMode": "plan",
+                "runtimeMode": "approval-required", "mode": "async", "isolation": "shared"}
+    return {"role": "implementation", "interactionMode": "default",
+            "runtimeMode": "auto-accept-edits", "mode": "async", "isolation": "shared"}
+
+
+def _content_digest(path):
+    if not path.exists():
+        return "missing"
+    if path.is_file():
+        return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+    return "not-file"
+
+
+def _file_digest(root, plan):
+    raw = Path(plan)
+    candidate = raw if raw.is_absolute() else root / raw
+    try:
+        resolved = candidate.resolve(strict=candidate.is_symlink())
+    except (OSError, RuntimeError) as exc:
+        raise ValueError("cannot resolve review input: " + str(plan)) from exc
+    if resolved != root and root not in resolved.parents:
+        raise ValueError("review input resolves outside project root: " + str(plan))
+    if candidate.is_symlink():
+        link = hashlib.sha256(os.readlink(candidate).encode()).hexdigest()[:16]
+        return "symlink:" + link + ":" + _content_digest(resolved)
+    return _content_digest(resolved)
+
+
+def input_snapshot(root, plan=None):
+    """Fingerprint code, configuration, plan and review evidence.
+
+    Hash non-code inputs explicitly because the tree fingerprint excludes their
+    usual directories. Outside Git, fall back to a content walk.
+    """
+    root = Path(root).resolve()
+    data = {"tree": tree_fingerprint(root, list(DEFAULT_FINGERPRINT_EXCLUDE)),
+            "config": _file_digest(root, ".llm/verify.json"),
+            "manifest": _file_digest(root, ".llm/manifest.json"),
+            "index": _file_digest(root, ".llm/verify/change-index.json"),
+            "patch": _file_digest(root, ".llm/verify/comparison.patch"),
+            "plan": _file_digest(root, plan) if plan else None, "planPath": plan}
+    return data
+
+
+def review_inputs_changed(root, item, plan=None):
+    before = item.get("inputs")
+    if not isinstance(before, dict) or not before:
+        return True
+    try:
+        after = input_snapshot(root, plan if plan is not None else before.get("planPath"))
+    except (ValueError, OSError):
+        return True
+    return after != before
 
 
 def plan(instance, model, snapshot=None, expected=None):
@@ -58,15 +126,15 @@ def reconcile(state, args):
     jobs = state["t3"]["jobs"]
     job = jobs.get(args.job)
     require(job and not job.get("resolution") and job["status"] in
-            ("mismatch", "failed", "partial", "cancelled"), "expected an unresolved terminal job")
+            ("mismatch", "changed-inputs", "failed", "partial", "cancelled"), "expected an unresolved terminal job")
     require(args.reason.strip(), "record the parent's decision and evidence")
     if args.replacement:
         other = jobs.get(args.replacement)
         require(other and other["status"] == "done" and other["agent"] == job["agent"]
                 and other["step"] == job["step"] and other["started"] > job["started"],
                 "expected a successful later attempt for the same role and step")
-    if job["status"] == "mismatch":
-        require(args.discard and state["status"] == "blocked", "discard mismatched output and revalidate")
+    if job["status"] in ("mismatch", "changed-inputs"):
+        require(args.discard and state["status"] == "blocked", "discard blocked output and revalidate")
         resume(state, args)
     job["resolution"] = {"replacement": args.replacement, "discarded": args.discard,
                          "reason": args.reason}
@@ -91,7 +159,7 @@ def reserve(root, state, args):
                      "fixer": ("4", "4.5", "5", "6", "7", "8", "9"),
                      "implementation": ("5", "8"), "quality": ("5", "8")}.get(args.agent, ("5",)),
             "agent not allowed at this step")
-    review = role in ("reviewer", "external-reviewer", "plan-reviewer")
+    review = role in REVIEW_ROLES
     if role in ("reviewer", "external-reviewer") or args.agent == "docs":
         require_green(root)
     key = spec["roles"][role]
@@ -102,10 +170,13 @@ def reserve(root, state, args):
     require(brief.is_file(), "missing installed brief")
     item = {"agent": args.agent, "role": role, "step": step, "status": "reserved",
             "started": time.time(), "target": target}
+    if review:
+        item["inputs"] = input_snapshot(root, state.get("plan"))
     if "effective" in spec["targets"][key]:
         item["proxyEffort"] = spec["targets"][key]["effective"]
     saved["jobs"][args.job] = item
     return {"target": target, "brief": str(brief), "access": "read-only" if review else "scoped-write",
+            "launch": launch_policy(role),
             "budget": spec["targets"][key]["budget"]}
 
 
@@ -141,14 +212,21 @@ def record(root, state, args):
             mismatch = mismatch or not (state["t3"]["company"] == "wb" and
                                         item["target"]["providerInstanceId"] == "wb" and
                                         args.effort == "server_default" and requested == "high")
-    item.update(status="mismatch" if mismatch else args.status, observedProvider=args.provider,
+    changed = (args.status == "done" and item["role"] in REVIEW_ROLES
+               and review_inputs_changed(root, item, state.get("plan")))
+    item.update(status="mismatch" if mismatch else "changed-inputs" if changed else args.status,
+                observedProvider=args.provider,
                 observedModel=args.model, observedEffort=args.effort,
                 durationMs=max(0, int((time.time() - item["started"]) * 1000)),
                 inputTokens=args.input_tokens, outputTokens=args.output_tokens,
                 compacts=args.compacts, toolErrors=args.tool_errors, tools=args.tools,
                 firstEdit=args.first_edit, repeats=args.repeats)
+    if changed:
+        item["changedInputs"] = True
     if mismatch:
         state.update(status="blocked", blocked_reason="observed T3 route differs from approved route")
+    elif changed:
+        state.update(status="blocked", blocked_reason="review inputs changed before job completion")
     append_ledger_event(root, dict(item, type="t3_child", job=args.job, run_id=state["run_id"]))
     return item
 

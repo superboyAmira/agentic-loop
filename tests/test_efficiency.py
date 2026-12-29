@@ -91,7 +91,16 @@ class Workflow(unittest.TestCase):
         self.gate("check", good=False)
         self.cfg.unlink()
         self.gate("check", good=False)
+        # Direct redirection in the gate is rejected by preflight before any step runs.
         self.rules("true", "echo changed > code")
+        rejected = self.gate("run", good=False)
+        self.assertIn("redirects output into a file", rejected)
+        self.assertNotIn("changed during verification", rejected)
+        # An opaque script that changes code during the run is caught by the fingerprint.
+        mutate = self.root / "mutate.sh"
+        mutate.write_text("#!/bin/sh\necho changed > code\n")
+        mutate.chmod(0o755)
+        self.rules("true", "./mutate.sh")
         self.assertIn("changed during verification", self.gate("run", good=False))
         self.gate("check", good=False)
         self.rules("true")
@@ -100,6 +109,37 @@ class Workflow(unittest.TestCase):
         self.state("init", "--session", "next")
         self.gate("check", good=False)
         self.state("done", good=False)
+
+    def test_read_only_review_has_base_lines_and_deletions(self):
+        changed = self.root / "changed.txt"
+        removed = self.root / "removed.txt"
+        changed.write_text("old text\n")
+        removed.write_text("deleted text\n")
+        self.call("git", "add", "changed.txt", "removed.txt", ".llm/verify.json")
+        self.call("git", "-c", "user.name=Test", "-c", "user.email=test@example.org",
+                  "-c", "commit.gpgsign=false", "commit", "-qm", "base")
+        self.rules("echo changed")
+        (self.llm / "manifest.json").write_text("{}")
+        (self.llm / "unrelated.log").write_text("private")
+        changed.write_text("new text\n")
+        removed.unlink()
+        (self.root / "untracked.txt").write_text("read directly")
+        self.gate("run")
+        result = json.loads(self.state("index", "--base", "HEAD"))
+        report = json.loads((self.root / result["index"]).read_text())
+        patch = self.root / report["comparison"]["patch"]
+        self.assertEqual(patch.parent, self.llm / "verify")
+        self.assertEqual(patch.stat().st_mode & 0o077, 0)
+        diff = patch.read_text()
+        self.assertIn(".llm/verify.json", diff)
+        self.assertEqual(report["files"][".llm/manifest.json"], "A")
+        self.assertEqual({p for p in report["files"] if p.startswith(".llm/")},
+                         {".llm/verify.json", ".llm/manifest.json"})
+        self.assertIn("-old text", diff)
+        self.assertIn("+new text", diff)
+        self.assertIn("-deleted text", diff)
+        self.assertNotIn("read directly", diff)
+        self.assertEqual(report["files"]["untracked.txt"], "A")
 
     def test_decision_checkpoint_index_and_repair_metrics(self):
         plan = self.root / "docs/plans/tasks.md"

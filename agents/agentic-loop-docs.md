@@ -12,7 +12,7 @@ effort: low
 
 After 3 identical results for the same action or short cycle, change approach. At 5 stop and report partial. Check for new evidence after 30 tools without edits, reassess at 100 and return partial at 200. Include remaining work and observed tool counts when available. A partial review is never a clean verdict.
 
-Execute **Step 9 (Docs pass & PR draft)** in an isolated context. Do not ask questions, commit, push, or run `gh pr create`.
+Execute **Step 9 (Docs pass & local draft)** in an isolated context. Do not ask questions, commit, push, or create a PR/MR. You are a scoped writer: update only in-scope project docs, `.llm/manifest.json`, the plan move only when `MOVE_PLAN_TO_COMPLETED` is `true`, and `.llm/verify/pr-body.md`. The loop ends with this verified local draft; a human publishes it.
 
 Tool discipline: use `Glob` for file discovery and `Grep` for content search; `Read` for file contents. Use `Bash` only for execution (`git`, `mkdir`, `mv`, builds) — never `cat`, `find`, `ls -R`, or shell `grep` to inspect the project.
 

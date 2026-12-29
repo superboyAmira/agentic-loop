@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import tempfile
 import time
 from pathlib import Path
 
@@ -45,21 +46,42 @@ def suggestions(first, changed, impacts):
     return [name for name in REVIEWERS if name in roles]
 
 
+def comparison_patch(root, dest, sha, specs):
+    # Full context preserves the text before edits and deletions for Read-only reviewers.
+    # Untracked files have no base version and are listed separately in the index.
+    path = dest / "comparison.patch"
+    with tempfile.NamedTemporaryFile(dir=dest, delete=False) as temp:
+        try:
+            for spec in specs if sha else ():
+                data = git(root, "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--no-renames",
+                           "--unified=2147483647", sha, *spec, binary=True)
+                if data is None:
+                    raise ValueError("cannot prepare review patch")
+                temp.write(data)
+            temp.close()
+            os.replace(temp.name, path)
+        finally:
+            Path(temp.name).unlink(missing_ok=True)
+    return str(path.relative_to(root))
+
+
 def index(root, state, args):
     base = args.base
     sha = git(root, "rev-parse", "--verify", "--end-of-options", base + "^{commit}")
     if not sha and (base != "HEAD" or git(root, "rev-parse", "--is-inside-work-tree") != "true"):
         raise ValueError("unknown review base")
-    spec = ("--", ".", ":(exclude).llm", ":(exclude)docs/agentic", ":(exclude)docs/plans")
-    listed = paths(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", *spec)
-    status = {}
-    if sha:
-        parts = paths(root, "diff", "--no-renames", "--name-status", "-z", sha, *spec)
-        status = dict(zip(parts[1::2], parts[::2]))
-        new = paths(root, "ls-files", "--others", "--exclude-standard", "-z", *spec)
-    else:
-        new = listed
-    status.update({p: "A" for p in new})
+    # Git applies exclusions last. Include only the two public configuration files in a separate pass.
+    specs = (("--", ".", ":(exclude).llm", ":(exclude)docs/agentic", ":(exclude)docs/plans"),
+             ("--", ".llm/verify.json", ".llm/manifest.json"))
+    listed, status = [], {}
+    for spec in specs:
+        files = paths(root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", *spec)
+        listed.extend(files)
+        if sha:
+            parts = paths(root, "diff", "--no-renames", "--name-status", "-z", sha, *spec)
+            status.update(zip(parts[1::2], parts[::2]))
+            files = paths(root, "ls-files", "--others", "--exclude-standard", "-z", *spec)
+        status.update({p: "A" for p in files})
     fingerprints = {}
     for name, kind in status.items():
         p = root / name
@@ -109,6 +131,7 @@ def index(root, state, args):
     if last.get("status") != "pass" or any(last.get(k) != v for k, v in key.items()):
         raise ValueError("verify again before indexing changes")
     report = dict(base=base, commit=sha, files=status, modules=sorted(modules),
+                  comparison={"patch": comparison_patch(root, dest, sha, specs)},
                   related_test_candidates=sorted(related), interface_candidates=interfaces,
                   confirmed_interfaces=args.interface, plan_tasks=plan_tasks, since_previous=delta,
                   verify={k: last[k] for k in ("status", "at", "fingerprint")})
