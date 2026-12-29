@@ -491,11 +491,17 @@ def cmd_t3(args, root: Path) -> int:
         st = load(root)
         if "t3" not in st:
             sys.exit("legacy checkpoint, resume it with its original host")
-        if args.cmd == "t3-reconcile":
+        if args.cmd == "t3-batch":
+            result = t3_dispatch.batch(root, st, args.preview)
+            if not args.preview and result["jobs"]:
+                save(root, st)
+        elif args.cmd == "t3-reconcile":
             result = t3_dispatch.reconcile(st, args)
             save(root, st)
         elif args.cmd == "t3-resume":
             result = t3_dispatch.resume(st, args)
+            if st["steps"].get(st["current_step"], {}).get("status") == "in_progress":
+                append_ledger_event(root, {"type": "resume"})
         else:
             action = t3_dispatch.reserve if args.cmd == "t3-dispatch" else t3_dispatch.record
             result = action(root, st, args)

@@ -43,5 +43,36 @@
       "cmd": "python3 -m unittest discover -s tests",
       "blocking": true
     }
+  ],
+  "local_checks": [
+    {
+      "name": "t3-tests",
+      "paths": [
+        "t3code/*",
+        "tests/test_t3*",
+        "bin/skill_pack.py",
+        "templates/phases.md"
+      ],
+      "cmd": "python3 -m unittest discover -s tests -p 'test_t3*.py'"
+    },
+    {
+      "name": "workflow-tests",
+      "paths": [
+        "bin/_*.py",
+        "bin/loop-state.py",
+        "bin/verify-gate.py",
+        "hooks/*",
+        "tests/test_efficiency.py"
+      ],
+      "cmd": "python3 -m unittest discover -s tests -p test_efficiency.py"
+    },
+    {
+      "name": "policy-tests",
+      "paths": [
+        "bin/verify-gate.py",
+        "tests/test_verify_policy.py"
+      ],
+      "cmd": "python3 -m unittest discover -s tests -p test_verify_policy.py"
+    }
   ]
 }

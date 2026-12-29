@@ -466,6 +466,28 @@
       "related": [
         "verify-gate-bin"
       ]
+    },
+    {
+      "id": "t3-turn-usage",
+      "path": "t3code/hooks/t3_usage.py",
+      "title": "T3 turn usage and session boundaries",
+      "related": ["telemetry-report-bin", "t3-usage-tests"]
+    },
+    {
+      "id": "t3-usage-tests",
+      "path": "tests/test_t3_usage.py",
+      "title": "Offline T3 turn accounting tests"
+    },
+    {
+      "id": "t3-batch",
+      "path": "t3code/bin/t3_batch.py",
+      "title": "T3 task dependencies and file conflict detection",
+      "related": ["t3-dispatch-bin", "t3-batch-tests"]
+    },
+    {
+      "id": "t3-batch-tests",
+      "path": "tests/test_t3_batch.py",
+      "title": "T3 task allocation tests"
     }
   ]
 }

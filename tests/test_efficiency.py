@@ -43,6 +43,43 @@ class Workflow(unittest.TestCase):
         self.cfg.write_text(json.dumps({"steps": [{"name": "test" + str(i), "cmd": cmd}
                                                   for i, cmd in enumerate(commands)]}))
 
+    def test_local_checks_select_changes_without_authorizing_acceptance(self):
+        cfg = {"steps": [{"name": "all", "cmd": "echo full"}],
+               "local_checks": [{"name": "py", "paths": ["src/*.py"], "cmd": "echo py"},
+                                {"name": "js", "paths": ["*.js"], "cmd": "echo js"}]}
+        self.cfg.write_text(json.dumps(cfg))
+        (self.root / "src").mkdir()
+        (self.root / "src/app.py").touch()
+        self.call("git", "add", "src/app.py")
+        def selected(*args):
+            result = json.loads(self.gate("run", "--local", *args))
+            self.assertTrue(result["partial"])
+            return [s["name"] for s in result["steps"]]
+        self.assertEqual(selected(), ["py"])
+        self.gate("check", good=False)
+        self.gate("run", "--local", "--tasks", "1", good=False)
+        self.gate("run", "--local", "--only", "all", good=False)
+        self.gate("run")
+        last = self.llm / "verify/last.json"
+        original = last.read_bytes()
+        (self.root / "extra.js").touch()
+        self.assertEqual(selected("--repair"), ["py", "js"])
+        self.assertEqual(last.read_bytes(), original)
+        self.gate("check", good=False)
+        (self.root / "unknown").touch()
+        self.assertEqual(selected(), ["all"])
+        self.assertEqual(last.read_bytes(), original)
+        self.assertEqual((self.llm / "verify/all.log").read_text().strip(), "full")
+        self.assertTrue((self.llm / "verify/partial/all.log").exists())
+
+    def test_local_preflight_covers_unselected_commands(self):
+        for bad in ({"name": "unused", "paths": ["*.go"], "cmd": "go generate ./..."},
+                    {"name": "bad", "paths": "src", "cmd": "true"}):
+            self.cfg.write_text(json.dumps({"steps": [{"name": "x", "cmd": "true"}], "local_checks": [bad]}))
+            for args in (["run"], ["run", "--local"], ["run", "--only", "x"], ["show"]):
+                self.assertEqual(json.loads(self.gate(*args, good=False))["status"], "invalid")
+            self.assertFalse((self.llm / "verify/x.log").exists())
+
     def test_quick_requires_tests_and_parent_approval_of_current_change(self):
         self.assertEqual(json.loads(self.state("show", "--json"))["entry"], "full")
         self.state("init", "--force", "--session", "fix", "--entry", "quick", "--goal", "Fix title")

@@ -276,6 +276,62 @@ class Home(unittest.TestCase):
                 self.assertRaisesRegex(ValueError, "blocked"):
             providers.smoke(routes.profile("wb"))
 
+    def test_batch_reserves_each_implementer_once(self):
+        self.init()
+        plan = self.project / "tasks.md"
+        plan.write_text("".join(f"### Task {i}: edit\n**Files:**\n- Modify: `{i}.py`\n"
+                                "Depends on: none\n- [ ] test\n" for i in (1, 2, 3, 4)))
+        self.state("set", "--plan", "tasks.md")
+        self.state("start", "4")
+        preview = json.loads(self.state("t3-batch", "--preview"))
+        self.assertEqual([t["number"] for t in preview["jobs"]], [1, 2, 3])
+        self.assertFalse(json.loads(self.state("show", "--json"))["t3"]["jobs"])
+        self.state("t3-batch", success=False)
+        self.state("bump", "task_loop_iterations", "--scope", "4")
+        batch = json.loads(self.state("t3-batch"))["jobs"]
+        self.assertEqual([job["number"] for job in batch], [1, 2, 3])
+        self.assertEqual(len({job["job"] for job in batch}), 3)
+        self.assertTrue(all(job["launch"]["role"] == "implementation" for job in batch))
+        self.state("t3-batch", success=False)
+        saved = json.loads(self.state("show", "--json"))["t3"]["jobs"]
+        self.assertEqual(set(saved), {j["job"] for j in batch})
+        for job in batch:
+            self.state("t3-record", job["job"], "done", "--task-id", job["job"])
+        self.state("t3-batch", success=False)
+        self.state("bump", "task_loop_iterations", "--scope", "4")
+        self.state("t3-batch", success=False)
+        plan.write_text(plan.read_text().replace("[ ]", "[x]", 3))
+        self.state("t3-batch", success=False)
+        write(self.project / ".llm/verify.json", {"steps": [{"name": "test", "cmd": "true"}]})
+        self.command("verify-gate", "run", "--label", "4", "--tasks", "1,2,3")
+        self.assertEqual([j["number"] for j in json.loads(self.state("t3-batch"))["jobs"]], [4])
+        guide = self.skills / "agentic-loop-t3-plan-exec/SKILL.md"
+        self.assertIn("t3-batch", guide.read_text())
+        template = self.skills / "agentic-loop-t3-plan-make/references/plan-template.md"
+        self.assertIn("Depends on:", template.read_text())
+        self.assertNotIn("Ungrouped tasks always run alone", template.read_text())
+
+    def test_usage_metadata_on_resume_and_findings(self):
+        self.init()
+        with patch.dict(os.environ, T3CODE_THREAD_ID="fixture-parent"):
+            self.state("start", "4")
+            self.state("t3-dispatch", "local", "implementer")
+            self.state("t3-record", "local", "running", "--task-id", "id", "--child-thread-id", "child")
+            self.state("t3-record", "local", "done", "--child-thread-id", "different", success=False)
+            self.state("t3-record", "local", "done", "--input-tokens", "0", "--output-tokens", "9")
+            self.state("t3-resume", *self.parent)
+            self.command("telemetry-report", "findings", "--step", "4", "--reviewer", "quality",
+                         "--total", "0", "--accepted", "0", "--rejected", "0")
+        events = [json.loads(line) for line in
+                  (self.project / ".llm/telemetry/t3/events.jsonl").read_text().splitlines()]
+        self.assertTrue(all(e["run_id"] == events[0]["run_id"] and e["session"] == "fixture"
+                            for e in events))
+        self.assertTrue(all(e["attempt"] == 1 and e["step"] == "4" for e in events[1:]))
+        self.assertEqual([e["thread"] for e in events if e["type"] == "resume"], ["fixture-parent"])
+        report = json.loads(self.command("telemetry-report", "summary", "--json"))
+        self.assertEqual(report["coverage"]["children_known"], 1)
+        self.assertEqual(report["children"][0]["childThreadId"], "child")
+
     def test_real_checkpoint_gate_and_resume(self):
         self.init()
         self.state("step", "4", "in_progress")

@@ -88,6 +88,10 @@ def read_events(evt_path):
 
 
 def append_event(evt_path, obj):
+    if (HERE / "t3_report.py").is_file():
+        from _common import append_ledger_event, project_root
+        append_ledger_event(project_root(), obj)
+        return
     obj.setdefault("ts", time.time())
     with evt_path.open("a") as fh:
         fh.write(json.dumps(obj, separators=(",", ":")) + "\n")
@@ -561,6 +565,8 @@ def _summary_rows(events, tps):
         label = m.get("label", "?")
         sm = STEP_IN_LABEL.search(label)
         row = {"step": sm.group(1) if sm else "?", "label": label}
+        if (HERE / "t3_report.py").is_file():
+            row.update({k: m.get(k) for k in ("run_id", "session", "attempt")})
         fnd = events_between(events, "findings", m.get("ts"), nxt)
         row["findings_total"] = sum(f.get("total", 0) for f in fnd)
         row["findings_accepted"] = sum(f.get("accepted", 0) for f in fnd)
@@ -606,6 +612,11 @@ def cmd_summary(args):
         return cursor_report.summary(events, args.json, _summary_rows(events, []))
     if (HERE / "t3_report.py").is_file():
         import t3_report
+        if not args.all_history:
+            import t3_usage
+            from _common import project_root, read_json
+            state = read_json(project_root() / ".llm/loop-state.json", {})
+            events = t3_usage.for_run(events, state.get("run_id"))
         return t3_report.summary(events, args.json, _summary_rows(events, []))
     ms = marks(events)
     tps = all_transcripts(events, sess)

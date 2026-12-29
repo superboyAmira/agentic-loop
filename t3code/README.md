@@ -68,6 +68,17 @@ The installer selects the profile for all six skills, including `quick`, `full`,
 $agentic-loop-t3 resume
 ```
 
+During plan execution, `python3 "$S" t3-batch --preview` shows the next group.
+After bumping the iteration counter, `python3 "$S" t3-batch` reserves one implementer
+per task in one state update. The T3 parent launches the returned jobs via the host.
+List exact paths in the Files block and add `Depends on: none` or earlier task
+numbers such as `Depends on: 1, 2`. Use `Serial` on a separate line before the
+checkboxes for shared state. Allocation preserves plan order and stops at three,
+at a conflict or at an unresolved dependency. Unknown file scopes, aliases, globs
+and deferred failures prevent parallel execution. Legacy explicit groups remain
+boundaries. Unannotated legacy tasks run alone. The parser cannot infer hidden
+dependencies in application logic. Quick mode stays single-task.
+
 The parent launches fresh children with a bounded brief and records T3 job IDs. Check pending jobs against T3 before retrying. After a 429, honor Retry-After and the retry cap. Only the parent accepts verified changes and updates the plan. Research is read-only, plan and progress writing stay with the parent, implementers are scoped to their task `Files:` block, fixers to `ALLOWED_FILES` or confirmed findings, and only the parent's gate run counts as verified checks. Writers that overlap in files or shared state run serially; an isolated worktree is used only when the base is reachable and the host supports it.
 `t3-dispatch` returns the provider and model in `target`, the `brief` path, the intended `access` (read-only or scoped-write), the host settings in `launch` and a context `budget`. Reviews use the review role, plan interaction and `approval-required`. Writers use `auto-accept-edits` unless the user explicitly selects a different writer runtime. These settings prevent implicit inheritance of full access. They may prompt for approval and cannot guarantee filesystem isolation. Briefs remain advisory. Strict read-only review requires a host-enforced read-only workspace.
 Reviewers use native inspection tools. If unavailable, the T3 brief allows a host-approved single-file read with `cat -- PATH`. A denied read stops the attempt. The index points to a private full-context patch for tracked files and lists untracked files for direct inspection, including the project manifest and verification config. A legacy review without an initial snapshot must be rerun.
@@ -77,6 +88,15 @@ with a successful replacement job or a reason for discarding the attempt. Failed
 partial and cancelled outcomes and their reconciliation records are preserved.
 A route mismatch blocks the run until the parent discards the output, checks for
 unwanted edits and revalidates the connection. A fresh gate is still required.
+For intermediate changes, `python3 "$G" run --local --label 4` selects the union of
+`local_checks` in the project's verify.json. Each entry has a name, a read-only
+command in `cmd` and a `paths` list of repository-relative shell patterns. A star
+can match slashes. The selector includes staged, unstaged and untracked paths
+outside the fingerprint exclusions. Missing rules, unknown paths and unavailable
+Git information fall back to all standard steps. The result remains partial.
+Inspect `.llm/verify/partial.json` and its separate logs. Run the full gate once
+at the batch or repair checkpoint and check freshness before acceptance.
+
 The T3 ledger is under `.llm/telemetry/t3/`. Existing Claude ledgers remain intact.
 A red or stale gate blocks reviews, documentation, local draft handoff and final completion. Re-run verification after repairs. Never edit `.llm/loop-state.json` manually. The loop ends at a verified local draft (`.llm/verify/pr-body.md`) and human handoff; no agent pushes or creates a PR/MR, even with consent. A local commit needs explicit consent, and publication is a human action.
 
@@ -91,6 +111,14 @@ when T3 collapses intermediate messages. Only the parent can post these messages
 From the project root, retrieve a saved summary or inspect the current step without
 closing it. Omit `--step 4` for the current step. Child tokens exclude the parent.
 If any child lacks complete usage data, the total is shown as `n/a`.
+Run `python3 "$T" summary --json` again after a turn closes to refresh late counters.
+Use `--all-history` for earlier runs. Child job records and parent turns carry run,
+session, stage and attempt identifiers. The local reader queries scalar fields of
+T3's SQLite turn projection in read-only mode. It uses complete main-agent usage
+and preserves explicit reported values, including zero. Missing data stays unknown.
+Parent turns that cross a stage or pause boundary have a null step and are excluded
+from stage totals. A long turn may cover several loops. Count its turn ID only once.
+Older logs may lack parent thread IDs. No message bodies are read.
 
 ```sh
 python3 "$HOME/Library/Application Support/agentic-loop/t3/current/hooks/telemetry-report.py" report --step 4

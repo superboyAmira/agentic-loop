@@ -189,6 +189,13 @@ def record(root, state, args):
         require(not any(k != args.job and j.get("taskId") == args.task_id
                         for k, j in state["t3"]["jobs"].items()), "T3 task already assigned to another job")
         item["taskId"] = args.task_id
+    if args.child_thread_id:
+        require(re.fullmatch(r"[A-Za-z0-9_./:%=@+-]{1,1024}", args.child_thread_id), "invalid child thread")
+        require(item.get("childThreadId", args.child_thread_id) == args.child_thread_id,
+                "different child thread already recorded")
+        require(not any(k != args.job and j.get("childThreadId") == args.child_thread_id
+                        for k, j in state["t3"]["jobs"].items()), "child thread already assigned")
+        item["childThreadId"] = args.child_thread_id
     if args.status in ("running", "done"):
         require(item.get("taskId"), "record the T3 task ID")
     if args.status == "running":
@@ -221,6 +228,9 @@ def record(root, state, args):
                 inputTokens=args.input_tokens, outputTokens=args.output_tokens,
                 compacts=args.compacts, toolErrors=args.tool_errors, tools=args.tools,
                 firstEdit=args.first_edit, repeats=args.repeats)
+    if item.get("childThreadId") or item.get("taskId", "").startswith("node:delegated-task:"):
+        import t3_usage
+        item.update(t3_usage.child(item))
     if changed:
         item["changedInputs"] = True
     if mismatch:
@@ -232,6 +242,9 @@ def record(root, state, args):
 
 
 def commands(sub, handler):
+    p = sub.add_parser("t3-batch", help="allocate the next independent plan tasks")
+    p.add_argument("--preview", action="store_true", help="only inspect the proposed batch")
+    p.set_defaults(fn=handler)
     p = sub.add_parser("t3-reconcile")
     p.set_defaults(fn=handler)
     p.add_argument("job")
@@ -252,6 +265,7 @@ def commands(sub, handler):
             else:
                 p.add_argument("status", choices=["running", "done", "failed", "cancelled", "partial"])
                 p.add_argument("--task-id")
+                p.add_argument("--child-thread-id")
                 p.add_argument("--provider")
                 p.add_argument("--model")
                 p.add_argument("--effort", choices=["low", "medium", "high", "server_default"])
@@ -263,3 +277,33 @@ def parent_arguments(p):
     p.add_argument("--provider")
     p.add_argument("--model")
     p.add_argument("--snapshot", help="sanitized T3 capabilities JSON")
+
+
+def batch(root, state, preview):
+    """Prepare a whole batch under the existing state lock. Only the caller saves."""
+    from types import SimpleNamespace
+    from t3_batch import select
+    require(state["entry"] != "quick" and state["current_step"] == "4",
+            "batch allocation requires plan execution at step 4")
+    require(state.get("plan"), "set the plan before allocation")
+    plan_path = (root / state["plan"]).resolve()
+    require(root in plan_path.parents and plan_path.is_file(), "expected a local plan file")
+    tasks = select(root, plan_path.read_text())
+    if preview or not tasks:
+        return {"jobs": tasks, "preview": preview}
+    ensure_resolved(state)
+    iteration = state["counters"].get("task_loop_iterations", {}).get("4", 0)
+    require(0 < iteration <= state["limits"]["task_loop_iterations"], "bump task_loop_iterations first")
+    jobs = state["t3"]["jobs"]
+    require(not any(j.get("batch") == iteration for j in jobs.values()), "batch already reserved")
+    if any(j.get("batch") for j in jobs.values()):
+        require_green(root)
+    for task in tasks:
+        number = task["number"]
+        require(not any(j.get("task") == number and j.get("status") == "done" for j in jobs.values()),
+                "verify prior work and update plan checkboxes before reserving again")
+        job = f"4-task{number}-b{iteration}"
+        launch = reserve(root, state, SimpleNamespace(job=job, agent="implementer"))
+        jobs[job].update(batch=iteration, task=number, files=task["files"])
+        task.update(job=job, **launch)
+    return {"jobs": tasks, "preview": False}

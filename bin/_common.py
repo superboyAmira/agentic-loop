@@ -209,6 +209,13 @@ def append_ledger_event(root: Path, event: dict) -> None:
         from _ledger import ensure_dir, resolve_dir, rotate  # noqa: WPS433
         d = ensure_dir(resolve_dir(root))
         ledger = d / "events.jsonl"
+        if client() == "t3":
+            state = read_json(llm_dir(root) / "loop-state.json", {})
+            for key in ("run_id", "session", "attempt"):
+                event.setdefault(key, state.get(key))
+            event.setdefault("step", state.get("current_step"))
+            if event.get("type") in ("mark", "resume"):
+                event["thread"] = os.environ.get("T3CODE_THREAD_ID")
         rotate(ledger)
         event.setdefault("ts", time.time())
         with ledger.open("a") as fh:

@@ -58,7 +58,18 @@ def render(out_dir, host, slug, state_command, resume, profile_note):
             content = content.replace("and PR created, or user stops", "and local draft ready, or user stops")
             (refs / file).write_text(content)
         if name == "agentic-loop-plan-make":
-            shutil.copyfile(ROOT / "skills" / name / "references/plan-template.md", refs / "plan-template.md")
+            plan = (ROOT / "skills" / name / "references/plan-template.md").read_text()
+            if host == "t3code":
+                plan = re.sub(r"(?m)^- `Parallel group:.*$",
+                              "- Declare dependencies for each task. Use exact, repository-relative files. "
+                              "Use `Serial` for shared state. The dispatcher selects up to three independent "
+                              "neighbors. Explicit groups remain optional boundaries.", plan)
+                plan = re.sub(r"(?m)^Parallel group:.*$", "Depends on: none", plan)
+                plan = plan.replace("a `Parallel group` of", "an automatic batch of")
+                plan = plan.replace("## Implementation Steps", "## Implementation Steps\n"
+                                    "Replace `Depends on: none` with prerequisite IDs such as "
+                                    "`Depends on: 1, 2` where needed.")
+            (refs / "plan-template.md").write_text(plan)
         client = {"t3code": "T3 Code", "cursor": "Cursor"}[host]
         header = (f"---\nname: {entry}\ndescription: {client} workflow. {description}\n---\n\n"
                   "Read [the execution contract](references/dispatch.md) before proceeding. "
@@ -70,4 +81,11 @@ def render(out_dir, host, slug, state_command, resume, profile_note):
                        "and next action in a visible assistant message before advancing or waiting. "
                        "Include the stage recap in the final answer. Tool output alone is insufficient.\n")
         body = phases[name].replace("{{entry}}", slug).replace("{{profile}}", profile_note)
-        (out / "SKILL.md").write_text(header + body)
+        batch = ("Use one task unless 2–3 contiguous siblings share an explicit Parallel group, "
+                 "have disjoint Files and no dependencies or deferred failures.")
+        if host == "t3code":
+            batch = ('Run `python3 "$S" t3-batch` once for automatic allocation. It reserves the jobs. '
+                     "Use each returned task number, job, target, brief and launch settings directly. "
+                     "Do not reserve those jobs again. Launch the independent siblings asynchronously "
+                     "before collecting results. Stop on conflicts or missing scope. Use t3-dispatch for retries.")
+        (out / "SKILL.md").write_text(header + body.replace("{{batch}}", batch))

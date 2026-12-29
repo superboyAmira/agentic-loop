@@ -2,7 +2,7 @@
 """agentic-loop deterministic verification gate (build / vet / lint / test).
 
   verify-gate.py init [--force]          detect commands -> .llm/verify.json (committed)
-  verify-gate.py run [--label 4.5] [--only build,test]
+  verify-gate.py run [--label 4.5] [--only build,test | --local]
                                          run them; write .llm/verify/last.json (partial runs:
                                          partial.json) + per-step logs
   verify-gate.py check [--label 4.5]     green only if the last run passed AND the tree is unchanged
@@ -17,6 +17,7 @@ stdout is one JSON object meant to be parsed; full logs are in .llm/verify/<step
 from __future__ import annotations
 
 import argparse
+from fnmatch import fnmatchcase
 import json
 import os
 import re
@@ -1103,7 +1104,15 @@ def preflight(cfg: dict) -> list:
     steps = cfg.get("steps") if isinstance(cfg, dict) else None
     if not isinstance(steps, list):
         return [{"step": "", "rule": "schema", "reason": "steps must be a list", "repair": ""}]
-    for index, step in enumerate(steps):
+    local = cfg.get("local_checks", [])
+    if not isinstance(local, list):
+        return [{"step": "", "rule": "schema", "reason": "local_checks must be a list", "repair": ""}]
+    for rule in local:
+        paths = rule.get("paths") if isinstance(rule, dict) else None
+        if not isinstance(paths, list) or not paths or not all(isinstance(p, str) and p.strip() for p in paths):
+            errors.append({"step": "", "rule": "schema", "reason": "local checks need path patterns",
+                           "repair": "set paths to a non-empty list of globs"})
+    for index, step in enumerate(steps + local):
         if not isinstance(step, dict) or not isinstance(step.get("name"), str) or not step["name"].strip():
             errors.append({"step": f"#{index + 1}", "rule": "schema", "reason": "each step needs a non-empty name",
                            "repair": "fix .llm/verify.json"})
@@ -1216,6 +1225,31 @@ def cmd_init(args, root: Path) -> int:
     return 0
 
 
+def local_steps(root, cfg):
+    """Union matching checks. Unknown scope uses all normal steps as partial evidence."""
+    rules = cfg.get("local_checks")
+    if not rules:
+        return cfg["steps"]
+    exclude = cfg.get("fingerprint_exclude", DEFAULT_FINGERPRINT_EXCLUDE)
+    spec = ["--", "."] + [f":(exclude){p}" for p in exclude]
+    base = ["HEAD"] if git(root, "rev-parse", "--verify", "HEAD") else []
+    changed = set()
+    for cmd in (["diff", "--no-renames", "--name-only", "-z", *base],
+                ["diff", "--cached", "--no-renames", "--name-only", "-z"],
+                ["ls-files", "--others", "--exclude-standard", "-z"]):
+        data = git(root, *cmd, *spec, binary=True)
+        if data is None:
+            return cfg["steps"]
+        changed.update(os.fsdecode(p) for p in data.split(b"\0") if p)
+    selected = set()
+    for path in changed:
+        matches = {i for i, rule in enumerate(rules) if any(fnmatchcase(path, pat) for pat in rule["paths"])}
+        if not matches:
+            return cfg["steps"]
+        selected.update(matches)
+    return [rules[i] for i in sorted(selected)] or cfg["steps"]
+
+
 def cmd_run(args, root: Path) -> int:
     cfg = load_config(root)
     if cfg is None:
@@ -1231,7 +1265,8 @@ def cmd_run(args, root: Path) -> int:
                           "errors": errors}, indent=2))
         return 2
     only = {s.strip() for s in args.only.split(",")} if args.only else None
-    steps = [s for s in cfg["steps"] if not only or s["name"] in only]
+    partial = bool(only) or args.local
+    steps = local_steps(root, cfg) if args.local else [s for s in cfg["steps"] if not only or s["name"] in only]
     if not steps:
         print(json.dumps({"status": "unconfigured", "error": f"--only matched no step: {sorted(only or [])}"}))
         return 2
@@ -1243,8 +1278,10 @@ def cmd_run(args, root: Path) -> int:
     initial = verification_key(root, cfg)
     prior = read_json(logdir / "last.json", {})
     comparable = all(prior.get(k) == initial[k] for k in ("config", "client", "run_id"))
-    if args.tasks and (only or not re.fullmatch(r"\d+(,\d+)*", args.tasks)):
+    if args.tasks and (partial or not re.fullmatch(r"\d+(,\d+)*", args.tasks)):
         sys.exit("--tasks needs comma-separated task numbers and a full run")
+    logs = logdir / "partial" if partial else logdir
+    logs.mkdir(exist_ok=True)
     t0 = time.monotonic()
     results, blocked = [], False
     for step in steps:
@@ -1252,7 +1289,7 @@ def cmd_run(args, root: Path) -> int:
             results.append({"name": step["name"], "cmd": step["cmd"], "status": "not_run",
                             "reason": "a blocking step failed earlier"})
             continue
-        r = run_step(root, step, logdir, int(cfg.get("timeout_s", DEFAULT_TIMEOUT_S)))
+        r = run_step(root, step, logs, int(cfg.get("timeout_s", DEFAULT_TIMEOUT_S)))
         results.append(r)
         if verification_key(root, load_config(root) or {}) != initial:
             r.update(status="fail", reason="tree, verification rules or run changed during verification")
@@ -1268,25 +1305,25 @@ def cmd_run(args, root: Path) -> int:
         "at": now_iso(),
         "head": git(root, "rev-parse", "HEAD"),
         **initial,
-        "partial": bool(only),
+        "partial": partial,
         "duration_s": round(time.monotonic() - t0, 1),
         "failed": failed,
         "not_run": [r["name"] for r in results if r["status"] == "not_run"],
         "steps": results,
     }
     # A partial run must not overwrite the last full result that `check` relies on.
-    out_file = logdir / ("partial.json" if only else "last.json")
+    out_file = logdir / ("partial.json" if partial else "last.json")
     write_json(out_file, summary)
     prior_green = {r["name"] for r in prior.get("steps", []) if r["status"] == "pass"}
     append_ledger_event(root, {"type": "verify", "repair": args.repair,
                                "regression": bool(prior_green.intersection(failed)) if comparable and args.repair else None,
                                "tasks": args.tasks.split(",") if args.tasks and not failed else [],
                                "label": args.label, "status": summary["status"],
-                               "failed": failed, "duration_s": summary["duration_s"], "partial": bool(only)})
-    if not only:
+                               "failed": failed, "duration_s": summary["duration_s"], "partial": partial})
+    if not partial:
         _update_loop_state(root, summary, args.label)
 
-    brief = {k: summary[k] for k in ("status", "label", "failed", "not_run", "duration_s", "fingerprint")}
+    brief = {k: summary[k] for k in ("status", "label", "partial", "failed", "not_run", "duration_s", "fingerprint")}
     brief["results"] = str(out_file.relative_to(root))
     brief["steps"] = [{k: r.get(k) for k in ("name", "status", "reason", "log", "failed_hints") if r.get(k) is not None}
                       for r in results]
@@ -1484,7 +1521,9 @@ def main() -> int:
     p.set_defaults(fn=cmd_init)
     p = sub.add_parser("run")
     p.add_argument("--label", help="loop step this run gates, e.g. 4.5 (recorded in loop-state + telemetry)")
-    p.add_argument("--only", help="comma-separated step names (partial run -> partial.json; never satisfies `check`)")
+    selection = p.add_mutually_exclusive_group()
+    selection.add_argument("--local", action="store_true", help="select local_checks by changed path (partial only)")
+    selection.add_argument("--only", help="comma-separated step names (partial run -> partial.json; never satisfies `check`)")
     p.add_argument("--tasks", help="comma-separated completed task numbers in this batch")
     p.add_argument("--repair", action="store_true", help="compare a post-fix run with previous checks")
     p.set_defaults(fn=cmd_run)

@@ -163,11 +163,14 @@ def checkpoint(root, state, next_step):
     write_json(root / ".llm/verify/checkpoint.json", doc)
 
 
-def stage_summary(root, state, step):
+def stage_summary(root, state, step, persist_usage=False):
     from _analytics import _load_reporter
     rep = _load_reporter()
     folder = resolve_dir(root)
     events = rep.read_events(folder / "events.jsonl")
+    if "t3" in state:
+        import t3_usage
+        events = t3_usage.for_run(events, state["run_id"])
     since = state["steps"][step].get("started", time.time())
     window = [e for e in events if e.get("ts", 0) >= since]
     findings = [e for e in window if e.get("type") == "findings"
@@ -185,6 +188,11 @@ def stage_summary(root, state, step):
         gate = "stale"
     if "t3" in state:
         import t3_report
+        turns = t3_usage.parent_turns(events)
+        if persist_usage:
+            t3_usage.persist(root, events, turns)
+        known = [r for r in turns if r["step"] == step and r["started"] >= since and r["inputTokens"] is not None]
+        metrics["parent_observed"] = sum(r["inputTokens"] + r["outputTokens"] for r in known) if known else None
         return t3_report.stage_line(state, step, window, gate, metrics), metrics
     if "cursor" in state:
         import cursor_report
@@ -211,7 +219,7 @@ def stage_summary(root, state, step):
 
 
 def report(root, state, step, note):
-    line, metrics = stage_summary(root, state, step)
+    line, metrics = stage_summary(root, state, step, persist_usage=True)
     session = root / "docs/agentic" / state["session"]
     if (session.resolve() != session or root not in session.parents
             or session.parent != root / "docs/agentic" or session.name in (".", "..")):
