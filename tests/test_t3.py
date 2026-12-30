@@ -291,7 +291,10 @@ class Home(unittest.TestCase):
         batch = json.loads(self.state("t3-batch"))["jobs"]
         self.assertEqual([job["number"] for job in batch], [1, 2, 3])
         self.assertEqual(len({job["job"] for job in batch}), 3)
-        self.assertTrue(all(job["launch"]["role"] == "implementation" for job in batch))
+        for job in batch:
+            self.assertEqual(job["launch"]["role"], "implementation")
+            self.assertEqual(job["launch"]["runtimeMode"], "auto")
+            self.assertEqual(job["access"], "scoped-write")
         self.state("t3-batch", success=False)
         saved = json.loads(self.state("show", "--json"))["t3"]["jobs"]
         self.assertEqual(set(saved), {j["job"] for j in batch})

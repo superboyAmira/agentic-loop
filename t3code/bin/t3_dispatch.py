@@ -18,17 +18,13 @@ REVIEW_ROLES = ("reviewer", "external-reviewer", "plan-reviewer")
 
 
 def launch_policy(role):
-    """Explicit least-privilege T3 launch fields; prompt text is only advisory.
-
-    T3 has no literal read-only runtime mode: reviews use role review with plan
-    interaction mode. Pin the runtime to avoid inheriting parent access. Full access is never
-    requested automatically and needs a deliberate user choice.
-    """
+    """Pin child modes explicitly. Plan mode alone cannot enforce read-only access."""
     if role in REVIEW_ROLES:
         return {"role": "review", "interactionMode": "plan",
-                "runtimeMode": "approval-required", "mode": "async", "isolation": "shared"}
+                "runtimeMode": "auto-accept-edits", "mode": "async", "isolation": "shared"}
+    require(role in ("executor", "cheap"), "unsupported T3 child role")
     return {"role": "implementation", "interactionMode": "default",
-            "runtimeMode": "auto-accept-edits", "mode": "async", "isolation": "shared"}
+            "runtimeMode": "auto", "mode": "async", "isolation": "shared"}
 
 
 def _content_digest(path):
@@ -159,7 +155,10 @@ def reserve(root, state, args):
                      "fixer": ("4", "4.5", "5", "6", "7", "8", "9"),
                      "implementation": ("5", "8"), "quality": ("5", "8")}.get(args.agent, ("5",)),
             "agent not allowed at this step")
+    launch = launch_policy(role)
     review = role in REVIEW_ROLES
+    writer = args.agent in ("bootstrap", "docs", "fixer", "implementer")
+    require(writer != review, "agent and role disagree on write access")
     if role in ("reviewer", "external-reviewer") or args.agent == "docs":
         require_green(root)
     key = spec["roles"][role]
@@ -176,7 +175,7 @@ def reserve(root, state, args):
         item["proxyEffort"] = spec["targets"][key]["effective"]
     saved["jobs"][args.job] = item
     return {"target": target, "brief": str(brief), "access": "read-only" if review else "scoped-write",
-            "launch": launch_policy(role),
+            "launch": launch,
             "budget": spec["targets"][key]["budget"]}
 
 

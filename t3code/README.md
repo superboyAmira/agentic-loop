@@ -84,7 +84,16 @@ boundaries. Unannotated legacy tasks run alone. The parser cannot infer hidden
 dependencies in application logic. Quick mode stays single-task.
 
 The parent launches fresh children with a bounded brief and records T3 job IDs. Check pending jobs against T3 before retrying. After a 429, honor Retry-After and the retry cap. Only the parent accepts verified changes and updates the plan. Research is read-only, plan and progress writing stay with the parent, implementers are scoped to their task `Files:` block, fixers to `ALLOWED_FILES` or confirmed findings, and only the parent's gate run counts as verified checks. Writers that overlap in files or shared state run serially; an isolated worktree is used only when the base is reachable and the host supports it.
-`t3-dispatch` returns the provider and model in `target`, the `brief` path, the intended `access` (read-only or scoped-write), the host settings in `launch` and a context `budget`. Reviews use the review role, plan interaction and `approval-required`. Writers use `auto-accept-edits` unless the user explicitly selects a different writer runtime. These settings prevent implicit inheritance of full access. They may prompt for approval and cannot guarantee filesystem isolation. Briefs remain advisory. Strict read-only review requires a host-enforced read-only workspace.
+
+`t3-dispatch` returns the provider and model in `target`, the `brief` path, the intended `access`, the host settings in `launch` and a context `budget`. All children may read project files within their scope. Pass the launch fields unchanged on every attempt, including batch jobs and retries.
+
+| Agents | Access | Role | Interaction | Runtime |
+|---|---|---|---|---|
+| All reviewers, including `implementation` and `external-review` | `read-only` | `review` | `plan` | `auto-accept-edits` |
+| `bootstrap`, `implementer`, `fixer`, `docs` | `scoped-write` | `implementation` | `default` | `auto` |
+
+T3 has no dedicated read-only runtime. The inspection-only brief is advisory. Providers may permit edits or prompt for individual operations. Strict isolation requires a host-enforced read-only workspace. If the provider rejects a mode, stop without inheriting parent permissions or switching modes.
+
 Reviewers use native inspection tools. If unavailable, the T3 brief allows a host-approved single-file read with `cat -- PATH`. A denied read stops the attempt. The index points to a private full-context patch for tracked files and lists untracked files for direct inspection, including the project manifest and verification config. A legacy review without an initial snapshot must be rerun.
 On completion of a review, T3 compares the recorded review inputs (tracked tree, untracked code, plan file, change index, comparison patch, verification config and manifest) with the current checkout. Changed inputs mark the job `changed-inputs` and block acceptance until the parent discards the output, reconciles with evidence and reruns the gate and review. A route mismatch takes precedence over changed inputs and is never masked. T3 has no common live tool hook for every provider, so this is post-run detection rather than a preventive lock. Children receive the progress rules in their briefs. When counts are reported, record them with `t3-record`. A child reporting 200 or more tool calls requires a partial handoff and parent review.
 Failed, partial or cancelled work must be reconciled explicitly using `t3-reconcile`

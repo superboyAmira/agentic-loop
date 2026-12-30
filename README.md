@@ -144,10 +144,9 @@ needs explicit consent. See [local handoff and trust layers](#local-draft-and-tr
   remain separate.
 - **Preventive host controls:** native reviewers have only `Read`, `Grep` and
   `Glob`; Cursor installs reviewer agents with `readonly: true`; T3 returns
-  explicit launch fields for review (`role: "review"`, `interactionMode: "plan"`,
-  `approval-required`) and scoped implementation (`auto-accept-edits`).
-  Only the user can select full access for a writer. T3 approval modes do
-  not enforce filesystem isolation. Strict review needs a read-only host.
+  [explicit launch fields](t3code/README.md) for all children. Reviewers use
+  `review` with `plan` and `auto-accept-edits`. Only scoped writers use `auto`.
+  The review runtime can allow edits. Strict isolation needs a read-only host.
 - **Post-run detection:** T3 records review inputs (tracked tree, untracked
   code, plan, verification config and manifest) at reservation and compares them when a review
   completes. Changed inputs mark the job `changed-inputs` and block acceptance

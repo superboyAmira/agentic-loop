@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -85,26 +86,38 @@ def positive_publication_claims(text):
 
 
 class HostPolicy(unittest.TestCase):
-    def test_launch_policy_is_least_privilege_for_every_mapped_agent(self):
+    def test_launch_policy_for_every_mapped_agent(self):
         agents = routes.profile("default")["agents"]
         self.assertEqual(agents, routes.profile("wb")["agents"])
         self.assertEqual(set(agents), {"agentic-loop-" + name for name in AGENTS})
-        for full, role in agents.items():
-            name = full[len("agentic-loop-"):]
-            launch = dispatch.launch_policy(role)
+        for name in AGENTS:
+            role = agents["agentic-loop-" + name]
+            writer = name in WRITER_AGENTS
             with self.subTest(agent=name, role=role):
-                self.assertEqual(set(launch), {"role", "interactionMode", "mode", "isolation", "runtimeMode"})
-                self.assertEqual(launch["mode"], "async")
-                self.assertEqual(launch["isolation"], "shared")
-                self.assertEqual(launch["runtimeMode"], "approval-required" if role in dispatch.REVIEW_ROLES
-                                 else "auto-accept-edits")
-                self.assertNotIn("full-access", json.dumps(launch))
-                if role in dispatch.REVIEW_ROLES:
-                    self.assertEqual(launch["role"], "review")
-                    self.assertEqual(launch["interactionMode"], "plan")
-                else:
-                    self.assertEqual(launch["role"], "implementation")
-                    self.assertEqual(launch["interactionMode"], "default")
+                self.assertEqual(dispatch.launch_policy(role), {
+                    "role": "implementation" if writer else "review",
+                    "interactionMode": "default" if writer else "plan",
+                    "runtimeMode": "auto" if writer else "auto-accept-edits",
+                    "mode": "async", "isolation": "shared",
+                })
+
+    def test_parent_and_unknown_roles_cannot_launch_children(self):
+        for role in ("planner", "unknown", None):
+            with self.subTest(role=role), self.assertRaises(ValueError):
+                dispatch.launch_policy(role)
+
+    def test_misrouted_reviewer_cannot_reserve_a_writer_job(self):
+        spec = routes.profile("wb")
+        spec["agents"]["agentic-loop-implementation"] = "executor"
+        saved = {"company": "wb", "revision": spec["revision"], "jobs": {}}
+        state = {"t3": saved, "status": "in_progress", "current_step": "5",
+                 "steps": {"5": {"status": "in_progress"}}}
+        args = SimpleNamespace(agent="implementation", job="review")
+        with patch.object(dispatch, "selected_profile", return_value="wb"), \
+                patch.object(dispatch, "profile", return_value=spec), \
+                self.assertRaisesRegex(ValueError, "write access"):
+            dispatch.reserve(ROOT, state, args)
+        self.assertEqual(saved["jobs"], {})
 
     def test_review_requires_a_valid_initial_snapshot(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -339,11 +352,14 @@ class HostPolicy(unittest.TestCase):
                         self.assertNotIn("~/.claude", text)
                         self.assertEqual(executable_publication(text), [])
                         self.assertEqual(positive_publication_claims(text), [])
-                contract = (entries / "agentic-loop-t3/references/dispatch.md").read_text()
-                for expected in ("launch fields", "role: \"review\"", "interactionMode: \"plan\"",
-                                 "approval-required", "auto-accept-edits", "same checkout",
-                                 "changed-inputs", "post-run"):
-                    self.assertIn(expected, contract)
+                contracts = list(entries.glob("agentic-loop-t3*/references/dispatch.md"))
+                self.assertEqual(len(contracts), 6)
+                for path in contracts:
+                    contract = path.read_text()
+                    for expected in ("launch fields", 'role: "review"', 'interactionMode: "plan"',
+                                     'runtimeMode: "auto-accept-edits"', 'runtimeMode: "auto"',
+                                     "same checkout", "changed-inputs", "post-run"):
+                        self.assertIn(expected, contract)
                 limits = (entries / "agentic-loop-t3/references/limits.md").read_text()
                 self.assertIn("local draft ready", limits)
                 self.assertIn("Role boundaries and trust", limits)
@@ -534,7 +550,7 @@ class Transitions(unittest.TestCase):
         job = json.loads(self.state("t3-dispatch", "4-task1", "implementer"))
         self.assertEqual(job["access"], "scoped-write")
         self.assertEqual(job["launch"], {"role": "implementation", "interactionMode": "default",
-                                         "runtimeMode": "auto-accept-edits",
+                                         "runtimeMode": "auto",
                                          "mode": "async", "isolation": "shared"})
         self.assertNotIn("inputs", self.shown()["t3"]["jobs"]["4-task1"])
         self.state("t3-record", "4-task1", "running", "--task-id", "impl-1")
@@ -551,7 +567,7 @@ class Transitions(unittest.TestCase):
         review = json.loads(self.state("t3-dispatch", "5-quality", "quality"))
         self.assertEqual(review["access"], "read-only")
         self.assertEqual(review["launch"], {"role": "review", "interactionMode": "plan",
-                                            "runtimeMode": "approval-required",
+                                            "runtimeMode": "auto-accept-edits",
                                             "mode": "async", "isolation": "shared"})
         reserved = self.shown()["t3"]["jobs"]["5-quality"]
         self.assertIn("inputs", reserved)
