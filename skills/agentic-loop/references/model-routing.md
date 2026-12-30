@@ -102,7 +102,7 @@ These IDs are exact catalog requirements. Confirm provider entitlements before d
     "support": {
       "driver": "opencode",
       "instance": "opencode",
-      "model": "openrouter/meta-llama/muse-ember-1.1",
+      "model": "openrouter/meta/muse-ember-1.1",
       "options": {
         "variant": "low"
       },

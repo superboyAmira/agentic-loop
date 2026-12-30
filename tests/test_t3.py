@@ -193,6 +193,7 @@ class Home(unittest.TestCase):
         self.assertTrue((self.skills / "agentic-loop-t3/SKILL.md").exists())
 
     def test_catalog_validation(self):
+        self.assertEqual(self.spec["targets"]["support"]["model"], "openrouter/meta/muse-ember-1.1")
         wb = routes.profile("wb")
         self.assertEqual(wb["agents"], self.spec["agents"])
         self.assertEqual(wb["targets"]["parent"], self.spec["targets"]["parent"])
